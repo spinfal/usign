@@ -16,6 +16,9 @@ grep -i duo "$OUT/devicetypes.txt" || true
 echo "== fold or posture commands"
 xcrun simctl help > "$OUT/simctl-help.txt" 2>&1 || true
 grep -i -E "fold|posture|hinge" "$OUT/simctl-help.txt" || true
+xcrun simctl help ui > "$OUT/simctl-help-ui.txt" 2>&1 || true
+xcrun simctl help io > "$OUT/simctl-help-io.txt" 2>&1 || true
+cat "$OUT/simctl-help-ui.txt"
 
 DT="$(xcrun simctl list devicetypes -j | python3 -c '
 import json, sys
