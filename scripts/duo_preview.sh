@@ -1,39 +1,20 @@
 #!/usr/bin/env bash
-# Builds usign for the simulator, boots an iPhone Duo simulator and saves screenshots.
+# Builds usign for the simulator and saves screenshots:
+#   duo-*   iPhone Duo cover display (the simulator boots folded and cannot be unfolded from the CLI)
+#   ipad-*  iPad, a regular x regular stand-in for the Duo inner display layout
+# Fails if any screenshot is blank.
 # Usage: duo_preview.sh <output dir>
-# Prints NO_DUO_SIM and exits 0 when the installed Xcode has no iPhone Duo simulator.
 set -euo pipefail
 
 OUT="$(cd "$(dirname "${1:-duo-screenshots}")" && pwd)/$(basename "${1:-duo-screenshots}")"
 mkdir -p "$OUT"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"
+BLANK=0
 
-echo "== iPhone Duo device types"
-xcrun simctl list devicetypes > "$OUT/devicetypes.txt"
-grep -i duo "$OUT/devicetypes.txt" || true
-
-echo "== fold or posture commands"
-xcrun simctl help > "$OUT/simctl-help.txt" 2>&1 || true
-grep -i -E "fold|posture|hinge" "$OUT/simctl-help.txt" || true
-xcrun simctl help ui > "$OUT/simctl-help-ui.txt" 2>&1 || true
-xcrun simctl help io > "$OUT/simctl-help-io.txt" 2>&1 || true
-cat "$OUT/simctl-help-ui.txt"
-
-DT="$(xcrun simctl list devicetypes -j | python3 -c '
-import json, sys
-types = json.load(sys.stdin)["devicetypes"]
-duo = [t["identifier"] for t in types if "duo" in t["name"].lower()]
-print(duo[0] if duo else "")
-')"
-if [ -z "$DT" ]; then
-	echo "NO_DUO_SIM"
-	exit 0
-fi
-echo "device type: $DT"
-
-# Pick the newest iOS runtime that lists the Duo as a supported device type.
-RT="$(xcrun simctl list runtimes -j | DT="$DT" python3 -c '
+# Newest available iOS runtime that supports the given device type identifier.
+runtime_for() {
+	xcrun simctl list runtimes -j | DT="$1" python3 -c '
 import json, os, sys
 dt = os.environ["DT"]
 rts = [
@@ -43,12 +24,70 @@ rts = [
 ]
 rts.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
 print(rts[-1]["identifier"] if rts else "")
-')"
-if [ -z "$RT" ]; then
-	echo "NO_DUO_RUNTIME"
-	exit 1
-fi
-echo "runtime: $RT"
+'
+}
+
+# First device type whose name contains every given word, preferring the last listed (newest).
+device_type() {
+	xcrun simctl list devicetypes -j | WORDS="$*" python3 -c '
+import json, os, sys
+words = os.environ["WORDS"].lower().split()
+types = [t for t in json.load(sys.stdin)["devicetypes"] if all(w in t["name"].lower() for w in words)]
+print(types[-1]["identifier"] if types else "")
+'
+}
+
+# Number of distinct byte values in the decoded PNG pixels. A blank screen has very few.
+png_variety() {
+	python3 - "$1" <<'PY'
+import struct, sys, zlib
+data = open(sys.argv[1], "rb").read()
+pos = 8
+idat = b""
+while pos < len(data):
+    length = struct.unpack(">I", data[pos:pos + 4])[0]
+    kind = data[pos + 4:pos + 8]
+    if kind == b"IDAT":
+        idat += data[pos + 8:pos + 8 + length]
+    pos += 12 + length
+print(len(set(zlib.decompress(idat)[:4000000])))
+PY
+}
+
+# Saves <name>.png from device $1 (optionally display $3) and flags blank images.
+shoot() {
+	local udid="$1" name="$2" display="${3:-}"
+	if [ -n "$display" ]; then
+		xcrun simctl io "$udid" screenshot --display="$display" "$OUT/$name.png" > /dev/null
+	else
+		xcrun simctl io "$udid" screenshot "$OUT/$name.png" > /dev/null
+	fi
+	local variety
+	variety="$(png_variety "$OUT/$name.png")"
+	echo "$name.png: $(sips -g pixelWidth -g pixelHeight "$OUT/$name.png" | tail -2 | awk '{print $2}' | paste -sd x -), $variety byte values"
+	if [ "$variety" -lt 12 ]; then
+		echo "BLANK: $name.png"
+		BLANK=$((BLANK + 1))
+	fi
+}
+
+# Launches the app on a tab (debug builds read -usignInitialTab).
+launch_tab() {
+	xcrun simctl terminate "$1" "$BID" > /dev/null 2>&1 || true
+	xcrun simctl launch "$1" "$BID" -usignInitialTab "$2" > /dev/null
+	sleep 8
+}
+
+boot_device() {
+	local udid
+	udid="$(xcrun simctl create "$1" "$2" "$3")"
+	xcrun simctl boot "$udid"
+	xcrun simctl bootstatus "$udid" -b > /dev/null
+	xcrun simctl install "$udid" "$APP"
+	echo "$udid"
+}
+
+xcrun simctl list devicetypes > "$OUT/devicetypes.txt"
 
 xcodebuild \
 	-project "$ROOT/Ksign.xcodeproj" \
@@ -65,84 +104,54 @@ APP="$(find "$T/Build/Products" -maxdepth 2 -name "*.app" -type d | head -1)"
 BID="$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")"
 echo "app: $APP ($BID)"
 
-UDID="$(xcrun simctl create usign-duo "$DT" "$RT")"
-xcrun simctl boot "$UDID"
-xcrun simctl bootstatus "$UDID" -b > /dev/null
-xcrun simctl install "$UDID" "$APP"
-
-# The Duo has two displays. simctl lists them when no --display is given.
-DISPLAYS="$(xcrun simctl io "$UDID" screenshot "$T/probe.png" 2>&1 | grep -E -- "--display=[0-9]+" || true)"
-echo "displays:"
-echo "$DISPLAYS"
-if [ -z "$DISPLAYS" ]; then
-	echo "NO_DUAL_DISPLAY"
-	exit 1
-fi
-
-# Larger pixel area is the inner display, smaller is the cover display.
-read -r INNER COVER < <(echo "$DISPLAYS" | python3 -c '
+# iPhone Duo, cover display
+DUO_DT="$(device_type iphone duo)"
+if [ -z "$DUO_DT" ]; then
+	echo "NO_DUO_SIM"
+else
+	DUO="$(boot_device usign-duo "$DUO_DT" "$(runtime_for "$DUO_DT")")"
+	xcrun simctl io "$DUO" enumerate > "$OUT/duo-io-enumerate.txt" 2>&1 || true
+	DISPLAYS="$(xcrun simctl io "$DUO" screenshot "$T/probe.png" 2>&1 | grep -E -- "--display=[0-9]+" || true)"
+	echo "duo displays:"
+	echo "$DISPLAYS"
+	# Smaller pixel area is the cover display.
+	COVER="$(echo "$DISPLAYS" | python3 -c '
 import re, sys
 rows = []
 for line in sys.stdin:
     m = re.search(r"--display=(\d+).*?(\d+)x(\d+)", line)
     if m:
         rows.append((int(m.group(2)) * int(m.group(3)), m.group(1)))
-rows.sort(reverse=True)
-print(rows[0][1], rows[1][1])
-')
-echo "inner display: $INNER, cover display: $COVER"
+rows.sort()
+print(rows[0][1] if rows else "")
+')"
+	for tab in files library settings; do
+		launch_tab "$DUO" "$tab"
+		shoot "$DUO" "duo-cover-$tab" "$COVER"
+	done
+	xcrun simctl shutdown "$DUO" || true
+	xcrun simctl delete "$DUO" || true
+fi
 
-# Saves <name>.png from the given display.
-shoot() {
-	xcrun simctl io "$UDID" screenshot --display="$2" "$OUT/$1.png" > /dev/null || return 0
-	echo "$1.png: $(sips -g pixelWidth -g pixelHeight "$OUT/$1.png" | tail -2 | awk '{print $2}' | paste -sd x -)"
-}
-
-# simctl has no fold command, so try the Simulator app's Device menu.
-open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
-sleep 15
-MENU="$(osascript -e 'tell application "System Events" to tell process "Simulator" to get name of every menu item of menu "Device" of menu bar 1' 2>&1 || true)"
-echo "Device menu: $MENU"
-
-# Clicks the first Device menu item whose name contains the given word.
-device_menu() {
-	osascript -e "tell application \"System Events\" to tell process \"Simulator\" to click (first menu item of menu \"Device\" of menu bar 1 whose name contains \"$1\")" 2>&1 || true
-	sleep 6
-}
-
-# Launches the app on a tab (debug builds read -usignInitialTab).
-launch_tab() {
-	xcrun simctl terminate "$UDID" "$BID" > /dev/null 2>&1 || true
-	xcrun simctl launch "$UDID" "$BID" -usignInitialTab "$1" > /dev/null || true
-	sleep 8
-}
-
-launch_tab files
-shoot folded-files "$COVER"
-
-# Experiment 1: power on the inner display, leave the cover on
-xcrun simctl io "$UDID" screenConfig --display="$INNER" power on || true
-sleep 6
-shoot exp1-inner "$INNER"
-shoot exp1-cover "$COVER"
-
-# Experiment 2: Device menu unfold
-echo "unfold: $(device_menu Unfold)"
-shoot exp2-inner "$INNER"
-shoot exp2-cover "$COVER"
-
-for tab in library settings; do
-	launch_tab "$tab"
-	shoot "unfolded-$tab" "$INNER"
+# iPad, regular x regular stand-in for the Duo inner display
+IPAD_DT="$(device_type ipad pro)"
+[ -n "$IPAD_DT" ] || IPAD_DT="$(device_type ipad)"
+echo "ipad device type: $IPAD_DT"
+IPAD="$(boot_device usign-ipad "$IPAD_DT" "$(runtime_for "$IPAD_DT")")"
+for tab in files library settings; do
+	launch_tab "$IPAD" "$tab"
+	shoot "$IPAD" "ipad-$tab"
 done
+xcrun simctl shutdown "$IPAD" || true
+xcrun simctl delete "$IPAD" || true
 
-# Live fold and unfold with Library open
-launch_tab library
-echo "fold: $(device_menu Fold)"
-shoot folded-library "$COVER"
-echo "unfold: $(device_menu Unfold)"
-shoot refolded-library "$INNER"
+# Crash reports from usign, if any
+mkdir -p "$OUT/crashes"
+find "$HOME/Library/Logs/DiagnosticReports" -name "*Ksign*" -exec cp {} "$OUT/crashes/" \; 2>/dev/null || true
+echo "crash reports: $(ls "$OUT/crashes" | wc -l | tr -d ' ')"
 
-xcrun simctl shutdown "$UDID" || true
-xcrun simctl delete "$UDID" || true
+if [ "$BLANK" -ne 0 ]; then
+	echo "$BLANK blank screenshot(s)"
+	exit 1
+fi
 echo "screenshots in $OUT"
