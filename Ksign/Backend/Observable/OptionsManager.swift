@@ -104,6 +104,8 @@ struct Options: Codable, Equatable {
     var experiment_supportLiquidGlass: Bool
 	/// Modifies app to disable liquid glass
 	var experiment_disableLiquidGlass: Bool
+	/// Rewrites app to claim iOS 27.1 SDK so it fills the iPhone Duo inner display
+	var experiment_forceIPhoneDuo: Bool?
     /// Modifies application to use ElleKit instead of CydiaSubstrate
     var experiment_replaceSubstrateWithEllekit: Bool
     /// If Ksign should use background audio
@@ -152,6 +154,7 @@ struct Options: Codable, Equatable {
 		extractionLibrary: "Zip",
         experiment_supportLiquidGlass: false,
 		experiment_disableLiquidGlass: false,
+		experiment_forceIPhoneDuo: nil,
         experiment_replaceSubstrateWithEllekit: false,
         backgroundAudio: true,
         signingLogs: false,

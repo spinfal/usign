@@ -170,6 +170,7 @@ struct SigningOptionsView: View {
 			.onChange(of: options.experiment_supportLiquidGlass) { newValue in
 				if newValue {
 					options.experiment_disableLiquidGlass = false
+					options.experiment_forceIPhoneDuo = false
 				}
 			}
         } footer: {
@@ -190,6 +191,25 @@ struct SigningOptionsView: View {
 			}
 		} footer: {
 			Text(.localized("This option try to disable liquid glass on iOS 26 if the app support it (might not work for all apps)."))
+		}
+
+		Section {
+			_toggle(
+				.localized("Force iPhone Duo Full Screen"),
+				systemImage: "rectangle.split.2x1",
+				isOn: Binding(
+					get: { options.experiment_forceIPhoneDuo == true },
+					set: { options.experiment_forceIPhoneDuo = $0 }
+				),
+				temporaryValue: temporaryOptions.map { $0.experiment_forceIPhoneDuo == true }
+			)
+			.onChange(of: options.experiment_forceIPhoneDuo) { newValue in
+				if newValue == true {
+					options.experiment_supportLiquidGlass = false
+				}
+			}
+		} footer: {
+			Text(.localized("Rewrites the app to claim it was built for iOS 27.1 so it fills the iPhone Duo's inner screen instead of being letterboxed. Apps not designed for large screens may look stretched or break. Also enables the iOS 26+ design."))
 		}
     }
     

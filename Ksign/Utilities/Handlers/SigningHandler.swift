@@ -90,7 +90,9 @@ final class SigningHandler: NSObject {
 		
         try await _inject(for: movedAppPath, with: _options.injectionFiles, with: _options)
         
-        if _options.experiment_supportLiquidGlass {
+        if _options.experiment_forceIPhoneDuo == true {
+            try await _locateMachosAndPatchSDK(for: movedAppPath, version: UInt32(KS_SDK_VERSION_27_1))
+        } else if _options.experiment_supportLiquidGlass {
             try await _locateMachosAndPatchSDK(for: movedAppPath, version: UInt32(KS_SDK_VERSION_26_0))
         }
         
@@ -189,6 +191,12 @@ extension SigningHandler {
 		if options.removeURLScheme { infoDictionary.removeObject(forKey: "CFBundleURLTypes") }
 		if options.experiment_supportLiquidGlass {infoDictionary.removeObject(forKey: "UIDesignRequiresCompatibility") }
 		if options.experiment_disableLiquidGlass { infoDictionary.setObject(true, forKey: "UIDesignRequiresCompatibility" as NSCopying) }	
+		if options.experiment_forceIPhoneDuo == true {
+			infoDictionary.removeObject(forKey: "UIRequiresFullScreen")
+			if !options.experiment_disableLiquidGlass {
+				infoDictionary.removeObject(forKey: "UIDesignRequiresCompatibility")
+			}
+		}
 		
 		// these are for picker arrays, we check if the default option is named "Default" before applying
 		if options.appAppearance != Options.defaultOptions.appAppearance {
