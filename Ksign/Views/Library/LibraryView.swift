@@ -12,6 +12,7 @@ import NimbleViews
 // MARK: - View
 struct LibraryView: View {
 	@StateObject var downloadManager = DownloadManager.shared
+	@Environment(\.horizontalSizeClass) private var _horizontalSizeClass
 	
 	@State private var _selectedInfoAppPresenting: AnyApp?
 	@State private var _selectedSigningAppPresenting: AnyApp?
@@ -25,6 +26,10 @@ struct LibraryView: View {
 	@State private var _alertDownloadString: String = "" // for _isDownloadingPresenting
 	@State private var _searchText = ""
 	@State private var _selectedTab: Int = 0 // 0 for Downloaded, 1 for Signed
+	
+	// MARK: Detail (wide screens)
+	@State private var _selectedDetailAppID: String?
+	@State private var _showsDetailWhenCompact = false
 	
 	// MARK: Edit Mode
     @State private var _isEditMode: EditMode = .inactive
@@ -48,6 +53,13 @@ struct LibraryView: View {
 		filteredAndSortedApps(from: _importedApps)
 	}
 	
+	/// Looked up fresh on every render so a deleted app is never shown
+	private var _selectedDetailApp: AppInfoPresentable? {
+		guard let id = _selectedDetailAppID else { return nil }
+		return (_importedApps.first(where: { $0.uuid == id }) as AppInfoPresentable?)
+			?? (_signedApps.first(where: { $0.uuid == id }) as AppInfoPresentable?)
+	}
+	
 	// MARK: Fetch
 	@FetchRequest(
 		entity: Signed.entity(),
@@ -63,7 +75,7 @@ struct LibraryView: View {
 	
 	// MARK: Body
     var body: some View {
-		NBNavigationView(.localized("Library")) {
+		_splitView {
 			VStack(spacing: 0) {
 				Picker("", selection: $_selectedTab) {
 					Text(.localized("Downloaded Apps")).tag(0)
@@ -73,7 +85,7 @@ struct LibraryView: View {
 				.padding(.horizontal)
 				.padding(.vertical, 8)
 				
-				NBListAdaptable {
+				List {
 					if _selectedTab == 0 {
 						NBSection(
 							.localized("Downloaded Apps"),
@@ -86,7 +98,9 @@ struct LibraryView: View {
 									selectedSigningAppPresenting: $_selectedSigningAppPresenting,
 									selectedInstallAppPresenting: $_selectedInstallAppPresenting,
 									selectedAppDylibsPresenting: $_selectedAppDylibsPresenting,
-									selectedApps: $_selectedApps
+									selectedApps: $_selectedApps,
+									selectedDetailAppID: $_selectedDetailAppID,
+									usesDetailColumn: _horizontalSizeClass == .regular
 								)
 								.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
 							}
@@ -103,14 +117,18 @@ struct LibraryView: View {
 									selectedSigningAppPresenting: $_selectedSigningAppPresenting,
 									selectedInstallAppPresenting: $_selectedInstallAppPresenting,
 									selectedAppDylibsPresenting: $_selectedAppDylibsPresenting,
-									selectedApps: $_selectedApps
+									selectedApps: $_selectedApps,
+									selectedDetailAppID: $_selectedDetailAppID,
+									usesDetailColumn: _horizontalSizeClass == .regular
 								)
 								.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
 							}
 						}
 					}
 				}
+				.listStyle(.plain)
 			}
+			.navigationTitle(.localized("Library"))
 			.searchable(text: $_searchText, placement: .platform())
             .overlay {
                 if
@@ -171,6 +189,22 @@ struct LibraryView: View {
 				}
 			}
             .environment(\.editMode, $_isEditMode)
+		} detail: {
+			if let app = _selectedDetailApp {
+				LibraryDetailView(
+					app: app,
+					selectedSigningAppPresenting: $_selectedSigningAppPresenting,
+					selectedInstallAppPresenting: $_selectedInstallAppPresenting,
+					selectedAppDylibsPresenting: $_selectedAppDylibsPresenting,
+					onDelete: {
+						_selectedDetailAppID = nil
+						Storage.shared.deleteApp(for: app)
+					}
+				)
+			} else {
+				_detailPlaceholder()
+			}
+		}
 			.sheet(item: $_selectedInfoAppPresenting) { app in
 				LibraryInfoView(app: app.base)
 			}
@@ -239,6 +273,18 @@ struct LibraryView: View {
                     _selectedInstallAppPresenting = AnyApp(base: app)
 				}
 			}
+        .onChange(of: _selectedTab) { _ in
+            _clearDetailSelectionIfMissing(in: _selectedTab == 0 ? _filteredImportedApps.map(\.uuid) : _filteredSignedApps.map(\.uuid))
+        }
+        .onChange(of: _importedApps.count) { _ in
+            _clearDetailSelectionIfMissing(in: (_importedApps.map(\.uuid) + _signedApps.map(\.uuid)))
+        }
+        .onChange(of: _signedApps.count) { _ in
+            _clearDetailSelectionIfMissing(in: (_importedApps.map(\.uuid) + _signedApps.map(\.uuid)))
+        }
+        .onChange(of: _horizontalSizeClass) { sizeClass in
+            // Folding with an app selected shows its detail as a pushed page
+            _showsDetailWhenCompact = sizeClass == .compact && _selectedDetailAppID != nil
         }
         .onChange(of: _isEditMode) { state in
             if !state.isEditing {
@@ -253,6 +299,47 @@ struct LibraryView: View {
 }
 
 extension LibraryView {
+	/// Split view that collapses to a stack on compact width (iPhone Duo cover display, regular iPhones)
+	@ViewBuilder
+	private func _splitView<Sidebar: View, Detail: View>(
+		@ViewBuilder sidebar: () -> Sidebar,
+		@ViewBuilder detail: () -> Detail
+	) -> some View {
+		if #available(iOS 17, *) {
+			NavigationSplitView(preferredCompactColumn: Binding(
+				get: { _showsDetailWhenCompact ? .detail : .sidebar },
+				set: { _showsDetailWhenCompact = $0 == .detail }
+			)) {
+				sidebar()
+			} detail: {
+				detail()
+			}
+		} else {
+			NavigationSplitView {
+				sidebar()
+			} detail: {
+				detail()
+			}
+		}
+	}
+	
+	@ViewBuilder
+	private func _detailPlaceholder() -> some View {
+		if #available(iOS 17, *) {
+			ContentUnavailableView(.localized("Select an app"), systemImage: "square.grid.2x2")
+		} else {
+			Text(.localized("Select an app"))
+				.foregroundColor(.secondary)
+		}
+	}
+	
+	private func _clearDetailSelectionIfMissing(in ids: [String?]) {
+		guard let id = _selectedDetailAppID else { return }
+		if !ids.contains(id) {
+			_selectedDetailAppID = nil
+		}
+	}
+	
     @ViewBuilder
     private func _importActions() -> some View {
         Button(.localized("Import from Files"), systemImage: "folder") {

@@ -16,32 +16,57 @@ struct LibraryInfoView: View {
 	// MARK: Body
     var body: some View {
 		NBNavigationView(app.name ?? "", displayMode: .inline) {
-			List {
-				Section {} header: {
-					FRAppIconView(app: app)
-						.frame(maxWidth: .infinity, alignment: .center)
+			LibraryInfoContent(app: app)
+				.toolbar {
+					NBToolbarButton(role: .close)
 				}
-				
-				_infoSection(for: app)
-				_certSection(for: app)
-				_bundleSection(for: app)
-				_executableSection(for: app)
-				
-				Section {
-					Button(.localized("Open App Files"), systemImage: "folder") {
-						UIApplication.open(Storage.shared.getUuidDirectory(for: app)!.toSharedDocumentsURL()!)
-					}
-				}
-			}
-			.toolbar {
-				NBToolbarButton(role: .close)
-			}
 		}
     }
 }
 
+// MARK: - Content
+/// The app info list, shared by the info sheet and the Library detail column.
+/// `leading` is shown between the app icon and the info sections.
+struct LibraryInfoContent<Leading: View>: View {
+	var app: AppInfoPresentable
+	var leading: Leading
+	
+	init(app: AppInfoPresentable, @ViewBuilder leading: () -> Leading) {
+		self.app = app
+		self.leading = leading()
+	}
+	
+	var body: some View {
+		List {
+			Section {} header: {
+				FRAppIconView(app: app)
+					.frame(maxWidth: .infinity, alignment: .center)
+			}
+			
+			leading
+			
+			_infoSection(for: app)
+			_certSection(for: app)
+			_bundleSection(for: app)
+			_executableSection(for: app)
+			
+			Section {
+				Button(.localized("Open App Files"), systemImage: "folder") {
+					UIApplication.open(Storage.shared.getUuidDirectory(for: app)!.toSharedDocumentsURL()!)
+				}
+			}
+		}
+	}
+}
+
+extension LibraryInfoContent where Leading == EmptyView {
+	init(app: AppInfoPresentable) {
+		self.init(app: app) { EmptyView() }
+	}
+}
+
 // MARK: - Extension: View
-extension LibraryInfoView {
+extension LibraryInfoContent {
 	@ViewBuilder
 	private func _infoSection(for app: AppInfoPresentable) -> some View {
 		NBSection(.localized("Info")) {

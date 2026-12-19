@@ -23,7 +23,16 @@ struct LibraryCellView: View {
 	@Binding var selectedInstallAppPresenting: AnyApp?
 	@Binding var selectedAppDylibsPresenting: AnyApp?
 	@Binding var selectedApps: Set<String>
+	/// App shown in the Library detail column on wide screens
+	@Binding var selectedDetailAppID: String?
+	/// True when the Library shows a detail column (regular width, read outside the split view
+	/// because its sidebar can report compact width)
+	var usesDetailColumn: Bool = false
 	@State private var _showActionSheet = false
+	
+	private var _isDetailSelected: Bool {
+		usesDetailColumn && app.uuid != nil && selectedDetailAppID == app.uuid
+	}
 	
 	private var _isSelected: Bool {
 		selectedApps.contains(app.uuid ?? "")
@@ -77,9 +86,12 @@ struct LibraryCellView: View {
 		}
 		.scaleEffect(_isSelected ? 0.98 : 1.0)
 		.contentShape(Rectangle())
+		.listRowBackground(_isDetailSelected && !isEditing ? Color.accentColor.opacity(0.15) : nil)
 		.onTapGesture {
 			if isEditing {
 				_toggleSelection()
+			} else if usesDetailColumn {
+				selectedDetailAppID = app.uuid
 			} else {
 				_showActionSheet = true
 			}
@@ -148,7 +160,11 @@ extension LibraryCellView {
 	@ViewBuilder
 	private func _contextActions(for app: AppInfoPresentable) -> some View {
 		Button(.localized("Get Info"), systemImage: "info.circle") {
-			selectedInfoAppPresenting = AnyApp(base: app)
+			if usesDetailColumn {
+				selectedDetailAppID = app.uuid
+			} else {
+				selectedInfoAppPresenting = AnyApp(base: app)
+			}
 		}
 	}
 	
