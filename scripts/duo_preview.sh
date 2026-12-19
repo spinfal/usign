@@ -134,28 +134,38 @@ print(rows[0][1] if rows else "")
 fi
 
 # iPad, regular x regular stand-in for the Duo inner display
-# Pick the iPad model supported by the newest runtime, preferring iPad Pro.
-read -r IPAD_DT IPAD_RT < <(python3 -c '
-import json, subprocess
+# iPad model supported by the newest runtime whose name contains $1 (any iPad if none match).
+pick_ipad() {
+	PREFER="$1" python3 -c '
+import json, os, subprocess
 def simctl(kind):
     return json.loads(subprocess.check_output(["xcrun", "simctl", "list", kind, "-j"]))[kind]
+prefer = os.environ["PREFER"]
 rts = [r for r in simctl("runtimes") if r.get("platform") == "iOS" and r.get("isAvailable")]
 rts.sort(key=lambda r: [int(p) for p in r["version"].split(".")], reverse=True)
 for rt in rts:
     ipads = [t for t in rt.get("supportedDeviceTypes", []) if t.get("name", "").startswith("iPad")]
     if ipads:
-        pro = [t for t in ipads if "Pro" in t["name"]]
-        print((pro or ipads)[-1]["identifier"], rt["identifier"])
+        preferred = [t for t in ipads if prefer in t["name"]]
+        print((preferred or ipads)[-1]["identifier"], rt["identifier"])
         break
-')
-echo "ipad device type: $IPAD_DT on $IPAD_RT"
-IPAD="$(boot_device usign-ipad "$IPAD_DT" "$IPAD_RT")"
-for tab in files library settings; do
-	launch_tab "$IPAD" "$tab"
-	shoot "$IPAD" "ipad-$tab"
+'
+}
+
+# iPad Pro (1024 pt wide) and iPad mini (744 pt, narrower than the Duo inner display at about 951 pt)
+for model in Pro mini; do
+	read -r IPAD_DT IPAD_RT < <(pick_ipad "$model")
+	prefix="ipad"
+	[ "$model" = "mini" ] && prefix="ipadmini"
+	echo "$prefix device type: $IPAD_DT on $IPAD_RT"
+	IPAD="$(boot_device "usign-$prefix" "$IPAD_DT" "$IPAD_RT")"
+	for tab in files library settings; do
+		launch_tab "$IPAD" "$tab"
+		shoot "$IPAD" "$prefix-$tab"
+	done
+	xcrun simctl shutdown "$IPAD" || true
+	xcrun simctl delete "$IPAD" || true
 done
-xcrun simctl shutdown "$IPAD" || true
-xcrun simctl delete "$IPAD" || true
 
 # Crash reports from usign, if any
 mkdir -p "$OUT/crashes"
