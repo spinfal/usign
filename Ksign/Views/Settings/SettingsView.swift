@@ -18,6 +18,8 @@ fileprivate enum SettingsPage: Hashable {
 struct SettingsView: View {
 	@Environment(\.horizontalSizeClass) private var _horizontalSizeClass
 	@State private var _page: SettingsPage?
+	/// Page picked automatically for the wide layout, cleared again when folding
+	@State private var _autoSelectedPage: SettingsPage?
     @AppStorage("feather.selectedCert") private var _storedSelectedCert: Int = 0
     @FetchRequest(
         entity: CertificatePair.entity(),
@@ -113,7 +115,18 @@ struct SettingsView: View {
 			.id(_page)
         }
 		.onAppear { _selectFirstPageIfWide() }
-		.onChange(of: _horizontalSizeClass) { _ in _selectFirstPageIfWide() }
+		.onChange(of: _horizontalSizeClass) { sizeClass in
+			// Folding must show the Settings menu, not a page the user never picked
+			if sizeClass == .compact, _page != nil, _page == _autoSelectedPage {
+				_page = nil
+			}
+			_selectFirstPageIfWide()
+		}
+		.onChange(of: _page) { page in
+			if page != _autoSelectedPage {
+				_autoSelectedPage = nil
+			}
+		}
     }
 }
 
@@ -122,6 +135,7 @@ extension SettingsView {
 	/// Wide screens always show a page. Compact width must not, or a page would be pushed at launch.
 	private func _selectFirstPageIfWide() {
 		if _horizontalSizeClass == .regular && _page == nil {
+			_autoSelectedPage = .appIcon
 			_page = .appIcon
 		}
 	}
