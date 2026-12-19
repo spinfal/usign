@@ -94,34 +94,42 @@ echo "inner display: $INNER, cover display: $COVER"
 
 # Saves <name>.png from the given display.
 shoot() {
-	xcrun simctl io "$UDID" screenshot --display="$2" "$OUT/$1.png" > /dev/null
+	xcrun simctl io "$UDID" screenshot --display="$2" "$OUT/$1.png" > /dev/null || return 0
 	echo "$1.png: $(sips -g pixelWidth -g pixelHeight "$OUT/$1.png" | tail -2 | awk '{print $2}' | paste -sd x -)"
 }
 
-# Fold and unfold by switching which display has power.
-unfold() {
-	xcrun simctl io "$UDID" screenConfig --display="$INNER" power on
-	xcrun simctl io "$UDID" screenConfig --display="$COVER" power off
-	sleep 6
-}
-fold() {
-	xcrun simctl io "$UDID" screenConfig --display="$COVER" power on
-	xcrun simctl io "$UDID" screenConfig --display="$INNER" power off
+# simctl has no fold command, so try the Simulator app's Device menu.
+open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
+sleep 15
+MENU="$(osascript -e 'tell application "System Events" to tell process "Simulator" to get name of every menu item of menu "Device" of menu bar 1' 2>&1 || true)"
+echo "Device menu: $MENU"
+
+# Clicks the first Device menu item whose name contains the given word.
+device_menu() {
+	osascript -e "tell application \"System Events\" to tell process \"Simulator\" to click (first menu item of menu \"Device\" of menu bar 1 whose name contains \"$1\")" 2>&1 || true
 	sleep 6
 }
 
 # Launches the app on a tab (debug builds read -usignInitialTab).
 launch_tab() {
 	xcrun simctl terminate "$UDID" "$BID" > /dev/null 2>&1 || true
-	xcrun simctl launch "$UDID" "$BID" -usignInitialTab "$1" > /dev/null
+	xcrun simctl launch "$UDID" "$BID" -usignInitialTab "$1" > /dev/null || true
 	sleep 8
 }
 
 launch_tab files
 shoot folded-files "$COVER"
 
-unfold
-shoot unfolded-files "$INNER"
+# Experiment 1: power on the inner display, leave the cover on
+xcrun simctl io "$UDID" screenConfig --display="$INNER" power on || true
+sleep 6
+shoot exp1-inner "$INNER"
+shoot exp1-cover "$COVER"
+
+# Experiment 2: Device menu unfold
+echo "unfold: $(device_menu Unfold)"
+shoot exp2-inner "$INNER"
+shoot exp2-cover "$COVER"
 
 for tab in library settings; do
 	launch_tab "$tab"
@@ -130,9 +138,9 @@ done
 
 # Live fold and unfold with Library open
 launch_tab library
-fold
+echo "fold: $(device_menu Fold)"
 shoot folded-library "$COVER"
-unfold
+echo "unfold: $(device_menu Unfold)"
 shoot refolded-library "$INNER"
 
 xcrun simctl shutdown "$UDID" || true
