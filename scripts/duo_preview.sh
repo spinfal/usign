@@ -134,10 +134,22 @@ print(rows[0][1] if rows else "")
 fi
 
 # iPad, regular x regular stand-in for the Duo inner display
-IPAD_DT="$(device_type ipad pro)"
-[ -n "$IPAD_DT" ] || IPAD_DT="$(device_type ipad)"
-echo "ipad device type: $IPAD_DT"
-IPAD="$(boot_device usign-ipad "$IPAD_DT" "$(runtime_for "$IPAD_DT")")"
+# Pick the iPad model supported by the newest runtime, preferring iPad Pro.
+read -r IPAD_DT IPAD_RT < <(python3 -c '
+import json, subprocess
+def simctl(kind):
+    return json.loads(subprocess.check_output(["xcrun", "simctl", "list", kind, "-j"]))[kind]
+rts = [r for r in simctl("runtimes") if r.get("platform") == "iOS" and r.get("isAvailable")]
+rts.sort(key=lambda r: [int(p) for p in r["version"].split(".")], reverse=True)
+for rt in rts:
+    ipads = [t for t in rt.get("supportedDeviceTypes", []) if t.get("name", "").startswith("iPad")]
+    if ipads:
+        pro = [t for t in ipads if "Pro" in t["name"]]
+        print((pro or ipads)[-1]["identifier"], rt["identifier"])
+        break
+')
+echo "ipad device type: $IPAD_DT on $IPAD_RT"
+IPAD="$(boot_device usign-ipad "$IPAD_DT" "$IPAD_RT")"
 for tab in files library settings; do
 	launch_tab "$IPAD" "$tab"
 	shoot "$IPAD" "ipad-$tab"
