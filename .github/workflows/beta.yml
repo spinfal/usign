@@ -70,3 +70,30 @@ jobs:
             --notes "$(cat release_notes.md)" \
             --prerelease \
             --target ${{ github.sha }}
+
+  duo-preview:
+    name: iPhone Duo Preview
+    runs-on: xcode-27
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+
+      - name: Screenshots
+        run: |
+          bash scripts/duo_preview.sh duo-screenshots
+
+      - name: Upload Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: duo-screenshots
+          path: duo-screenshots
+          if-no-files-found: ignore
