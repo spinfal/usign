@@ -74,14 +74,13 @@ xcrun simctl install "$UDID" "$APP"
 DISPLAYS="$(xcrun simctl io "$UDID" screenshot "$T/probe.png" 2>&1 | grep -E -- "--display=[0-9]+" || true)"
 echo "displays:"
 echo "$DISPLAYS"
+if [ -z "$DISPLAYS" ]; then
+	echo "NO_DUAL_DISPLAY"
+	exit 1
+fi
 
-shoot() {
-	if [ -z "$DISPLAYS" ]; then
-		xcrun simctl io "$UDID" screenshot "$OUT/$1.png" > /dev/null
-		return
-	fi
-	# Larger pixel area is the inner display, smaller is the cover display.
-	echo "$DISPLAYS" | python3 -c '
+# Larger pixel area is the inner display, smaller is the cover display.
+read -r INNER COVER < <(echo "$DISPLAYS" | python3 -c '
 import re, sys
 rows = []
 for line in sys.stdin:
@@ -89,18 +88,52 @@ for line in sys.stdin:
     if m:
         rows.append((int(m.group(2)) * int(m.group(3)), m.group(1)))
 rows.sort(reverse=True)
-names = ["inner", "cover"] + ["display%d" % i for i in range(2, len(rows))]
-for (area, display), name in zip(rows, names):
-    print(display, name)
-' | while read -r display name; do
-		xcrun simctl io "$UDID" screenshot --display="$display" "$OUT/$1-$name.png" > /dev/null
-		echo "$1-$name.png: $(sips -g pixelWidth -g pixelHeight "$OUT/$1-$name.png" | tail -2 | awk '{print $2}' | paste -sd x -)"
-	done
+print(rows[0][1], rows[1][1])
+')
+echo "inner display: $INNER, cover display: $COVER"
+
+# Saves <name>.png from the given display.
+shoot() {
+	xcrun simctl io "$UDID" screenshot --display="$2" "$OUT/$1.png" > /dev/null
+	echo "$1.png: $(sips -g pixelWidth -g pixelHeight "$OUT/$1.png" | tail -2 | awk '{print $2}' | paste -sd x -)"
 }
 
-xcrun simctl launch "$UDID" "$BID"
-sleep 10
-shoot launch
+# Fold and unfold by switching which display has power.
+unfold() {
+	xcrun simctl io "$UDID" screenConfig --display="$INNER" power on
+	xcrun simctl io "$UDID" screenConfig --display="$COVER" power off
+	sleep 6
+}
+fold() {
+	xcrun simctl io "$UDID" screenConfig --display="$COVER" power on
+	xcrun simctl io "$UDID" screenConfig --display="$INNER" power off
+	sleep 6
+}
+
+# Launches the app on a tab (debug builds read -usignInitialTab).
+launch_tab() {
+	xcrun simctl terminate "$UDID" "$BID" > /dev/null 2>&1 || true
+	xcrun simctl launch "$UDID" "$BID" -usignInitialTab "$1" > /dev/null
+	sleep 8
+}
+
+launch_tab files
+shoot folded-files "$COVER"
+
+unfold
+shoot unfolded-files "$INNER"
+
+for tab in library settings; do
+	launch_tab "$tab"
+	shoot "unfolded-$tab" "$INNER"
+done
+
+# Live fold and unfold with Library open
+launch_tab library
+fold
+shoot folded-library "$COVER"
+unfold
+shoot refolded-library "$INNER"
 
 xcrun simctl shutdown "$UDID" || true
 xcrun simctl delete "$UDID" || true

@@ -74,6 +74,14 @@ struct ExtendedTabbarView: View {
 		}
 		.tabViewStyle(.sidebarAdaptable)
 		.tabViewCustomization($customization)
+		#if DEBUG
+		.onAppear {
+			// Lets screenshot scripts open a tab: launch with -usignInitialTab <TabEnum raw value>
+			if let raw = UserDefaults.standard.string(forKey: "usignInitialTab"), let tab = TabEnum(rawValue: raw) {
+				_selection = "tab.\(tab.rawValue)"
+			}
+		}
+		#endif
 		.onChange(of: horizontalSizeClass) { _, newValue in
 			if newValue == .compact && _isHiddenWhenCompact(_selection) {
 				_selection = "tab.\(TabEnum.library.rawValue)"
