@@ -57,9 +57,32 @@ xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b > /dev/null
 xcrun simctl install "$UDID" "$APP"
 
+# The Duo has two displays. simctl lists them when no --display is given.
+DISPLAYS="$(xcrun simctl io "$UDID" screenshot "$T/probe.png" 2>&1 | grep -E -- "--display=[0-9]+" || true)"
+echo "displays:"
+echo "$DISPLAYS"
+
 shoot() {
-	xcrun simctl io "$UDID" screenshot "$OUT/$1.png" > /dev/null
-	sips -g pixelWidth -g pixelHeight "$OUT/$1.png" | tail -2
+	if [ -z "$DISPLAYS" ]; then
+		xcrun simctl io "$UDID" screenshot "$OUT/$1.png" > /dev/null
+		return
+	fi
+	# Larger pixel area is the inner display, smaller is the cover display.
+	echo "$DISPLAYS" | python3 -c '
+import re, sys
+rows = []
+for line in sys.stdin:
+    m = re.search(r"--display=(\d+).*?(\d+)x(\d+)", line)
+    if m:
+        rows.append((int(m.group(2)) * int(m.group(3)), m.group(1)))
+rows.sort(reverse=True)
+names = ["inner", "cover"] + ["display%d" % i for i in range(2, len(rows))]
+for (area, display), name in zip(rows, names):
+    print(display, name)
+' | while read -r display name; do
+		xcrun simctl io "$UDID" screenshot --display="$display" "$OUT/$1-$name.png" > /dev/null
+		echo "$1-$name.png: $(sips -g pixelWidth -g pixelHeight "$OUT/$1-$name.png" | tail -2 | awk '{print $2}' | paste -sd x -)"
+	done
 }
 
 xcrun simctl launch "$UDID" "$BID"
