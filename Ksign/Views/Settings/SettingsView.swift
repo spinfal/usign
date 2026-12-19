@@ -8,8 +8,16 @@
 import SwiftUI
 import NimbleViews
 
+// MARK: - Page
+/// Settings pages shown in the detail column (wide screens) or pushed (compact width)
+fileprivate enum SettingsPage: Hashable {
+	case about, appIcon, appearance, certificates, logs, appFeatures, signingOptions, archive, installation, reset
+}
+
 // MARK: - View
 struct SettingsView: View {
+	@Environment(\.horizontalSizeClass) private var _horizontalSizeClass
+	@State private var _page: SettingsPage?
     @AppStorage("feather.selectedCert") private var _storedSelectedCert: Int = 0
     @FetchRequest(
         entity: CertificatePair.entity(),
@@ -33,8 +41,8 @@ struct SettingsView: View {
     private let _discordUrl = "https://discord.gg/sfbZfQzVdQ"
 	// MARK: Body
     var body: some View {
-		NBNavigationView(.localized("Settings")) {
-			Form {
+		NavigationSplitView {
+			List(selection: $_page) {
 //				#if !NIGHTLY && !DEBUG
 				SettingsDonationCellView(site: _donationsUrl)
 //				#endif
@@ -42,10 +50,10 @@ struct SettingsView: View {
 				_feedback()
 				
 				Section {
-                    NavigationLink(destination: AppIconView()) {
+                    NavigationLink(value: SettingsPage.appIcon) {
                         Label(.localized("App Icon"), systemImage: "app.badge")
                     }
-					NavigationLink(destination: AppearanceView()) {
+					NavigationLink(value: SettingsPage.appearance) {
                         Label(.localized("Appearance"), systemImage: "paintbrush")
                     }
 				}
@@ -59,7 +67,7 @@ struct SettingsView: View {
                             .font(.footnote)
                             .foregroundColor(.disabled())
                     }
-                    NavigationLink(destination: CertificatesView()) {
+                    NavigationLink(value: SettingsPage.certificates) {
                         Label(.localized("Certificates"), systemImage: "signature")
                     }
                  
@@ -68,19 +76,19 @@ struct SettingsView: View {
                 }
 				
 				NBSection(.localized("Features")) {
-                    NavigationLink(destination: LogsView(manager: LogsManager.shared)) {
+                    NavigationLink(value: SettingsPage.logs) {
                         Label(.localized("Logs"), systemImage: "apple.terminal")
                     }
-					NavigationLink(destination: AppFeaturesView()) {
+					NavigationLink(value: SettingsPage.appFeatures) {
                         Label(.localized("App Features"), systemImage: "sparkles")
                     }
-					NavigationLink(destination: ConfigurationView()) {
+					NavigationLink(value: SettingsPage.signingOptions) {
                         Label(.localized("Signing Options"), systemImage: "gear")
                     }
-					NavigationLink(destination: ArchiveView()) {
+					NavigationLink(value: SettingsPage.archive) {
                         Label(.localized("Archive & Extraction"), systemImage: "archivebox")
                     }
-					NavigationLink(destination: InstallationView()) {
+					NavigationLink(value: SettingsPage.installation) {
                         Label(.localized("Installation"), systemImage: "server.rack")
                     }
 				}
@@ -88,7 +96,7 @@ struct SettingsView: View {
 				_directories()
                 
                 Section {
-                    NavigationLink(destination: ResetView()) {
+                    NavigationLink(value: SettingsPage.reset) {
                         Label(.localized("Reset"), systemImage: "trash")
                     }
                 } footer: {
@@ -96,16 +104,50 @@ struct SettingsView: View {
                 }
 
             }
+			.listStyle(.insetGrouped)
+			.navigationTitle(.localized("Settings"))
+		} detail: {
+			NavigationStack {
+				_destination(for: _page)
+			}
+			.id(_page)
         }
+		.onAppear { _selectFirstPageIfWide() }
+		.onChange(of: _horizontalSizeClass) { _ in _selectFirstPageIfWide() }
     }
 }
 
 // MARK: - View extension
 extension SettingsView {
+	/// Wide screens always show a page. Compact width must not, or a page would be pushed at launch.
+	private func _selectFirstPageIfWide() {
+		if _horizontalSizeClass == .regular && _page == nil {
+			_page = .appIcon
+		}
+	}
+	
+	@ViewBuilder
+	private func _destination(for page: SettingsPage?) -> some View {
+		switch page {
+		case .about: AboutNyaView()
+		case .appIcon: AppIconView()
+		case .appearance: AppearanceView()
+		case .certificates: CertificatesView()
+		case .logs: LogsView(manager: LogsManager.shared)
+		case .appFeatures: AppFeaturesView()
+		case .signingOptions: ConfigurationView()
+		case .archive: ArchiveView()
+		case .installation: InstallationView()
+		case .reset: ResetView()
+		case nil: EmptyView()
+		}
+	}
+	
+
 	@ViewBuilder
 	private func _feedback() -> some View {
 		Section {
-			NavigationLink(destination: AboutNyaView()) {
+			NavigationLink(value: SettingsPage.about) {
                 Label(.localized("About"), systemImage: "info.circle")
             }
 			Button(.localized("Telegram Channel"), systemImage: "paperplane.circle") {
