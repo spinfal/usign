@@ -22,6 +22,10 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
 
+      - name: Mach-O patch tests
+        run: |
+          bash scripts/tests/test_macho_sdk_patch.sh
+
       - name: Build
         run: |
           make
