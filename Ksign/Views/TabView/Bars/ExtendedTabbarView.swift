@@ -16,6 +16,7 @@ struct ExtendedTabbarView: View {
 	@StateObject var viewModel = SourcesViewModel.shared
 	
 	@State private var _isAddingPresenting = false
+	@State private var _selection: String = "tab.\(TabEnum.defaultTabs.first?.rawValue ?? TabEnum.library.rawValue)"
 	
 	@FetchRequest(
 		entity: AltSource.entity(),
@@ -24,15 +25,15 @@ struct ExtendedTabbarView: View {
 	) private var _sources: FetchedResults<AltSource>
 		
 	var body: some View {
-		TabView {
+		TabView(selection: $_selection) {
 			ForEach(TabEnum.defaultTabs, id: \.hashValue) { tab in
-				Tab(tab.title, systemImage: tab.icon) {
+				Tab(tab.title, systemImage: tab.icon, value: "tab.\(tab.rawValue)") {
 					TabEnum.view(for: tab)
 				}
 			}
 			
 			ForEach(TabEnum.customizableTabs, id: \.hashValue) { tab in
-				Tab(tab.title, systemImage: tab.icon) {
+				Tab(tab.title, systemImage: tab.icon, value: "tab.\(tab.rawValue)") {
 					TabEnum.view(for: tab)
 				}
 				.customizationID("tab.\(tab.rawValue)")
@@ -42,14 +43,14 @@ struct ExtendedTabbarView: View {
 			}
 			
 			TabSection("Sources") {
-				Tab(.localized("All Repositories"), systemImage: "globe.desk") {
+				Tab(.localized("All Repositories"), systemImage: "globe.desk", value: "source.all") {
 					NavigationStack {
 						SourceAppsView(object: Array(_sources), viewModel: viewModel)
 					}
 				}
 				
 				ForEach(_sources, id: \.identifier) { source in
-					Tab {
+					Tab(value: "source.\(source.identifier ?? "")") {
 						NavigationStack {
 							SourceAppsView(object: [source], viewModel: viewModel)
 						}
@@ -73,10 +74,21 @@ struct ExtendedTabbarView: View {
 		}
 		.tabViewStyle(.sidebarAdaptable)
 		.tabViewCustomization($customization)
+		.onChange(of: horizontalSizeClass) { _, newValue in
+			if newValue == .compact && _isHiddenWhenCompact(_selection) {
+				_selection = "tab.\(TabEnum.library.rawValue)"
+			}
+		}
 		.sheet(isPresented: $_isAddingPresenting) {
 			SourcesAddView()
 				.presentationDetents([.medium])
 		}
+	}
+	
+	/// Tabs only shown in regular width (sidebar), so folding must move off them
+	private func _isHiddenWhenCompact(_ selection: String) -> Bool {
+		selection.hasPrefix("source.")
+			|| TabEnum.customizableTabs.contains { selection == "tab.\($0.rawValue)" }
 	}
 	
 	@ViewBuilder
