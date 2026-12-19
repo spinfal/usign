@@ -29,12 +29,22 @@ if [ -z "$DT" ]; then
 fi
 echo "device type: $DT"
 
-RT="$(xcrun simctl list runtimes -j | python3 -c '
-import json, sys
-rts = [r for r in json.load(sys.stdin)["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")]
+# Pick the newest iOS runtime that lists the Duo as a supported device type.
+RT="$(xcrun simctl list runtimes -j | DT="$DT" python3 -c '
+import json, os, sys
+dt = os.environ["DT"]
+rts = [
+    r for r in json.load(sys.stdin)["runtimes"]
+    if r.get("platform") == "iOS" and r.get("isAvailable")
+    and any(t.get("identifier") == dt for t in r.get("supportedDeviceTypes", []))
+]
 rts.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
 print(rts[-1]["identifier"] if rts else "")
 ')"
+if [ -z "$RT" ]; then
+	echo "NO_DUO_RUNTIME"
+	exit 1
+fi
 echo "runtime: $RT"
 
 xcodebuild \
