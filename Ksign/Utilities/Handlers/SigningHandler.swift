@@ -91,7 +91,7 @@ final class SigningHandler: NSObject {
         try await _inject(for: movedAppPath, with: _options.injectionFiles, with: _options)
         
         if _options.experiment_supportLiquidGlass {
-            try await _locateMachosAndChangeToSDK26(for: movedAppPath)
+            try await _locateMachosAndPatchSDK(for: movedAppPath, version: UInt32(KS_SDK_VERSION_26_0))
         }
         
         if _options.experiment_replaceSubstrateWithEllekit {
@@ -303,9 +303,10 @@ extension SigningHandler {
 			throw error
 		}
 	}
-    private func _locateMachosAndChangeToSDK26(for app: URL) async throws {
+    private func _locateMachosAndPatchSDK(for app: URL, version: UInt32) async throws {
         if let url = Bundle(url: app)?.executableURL {
-            LCPatchMachOForSDK26(app.appendingPathComponent(url.relativePath).relativePath)
+            let result = LCPatchMachOSDKVersion(app.appendingPathComponent(url.relativePath).relativePath, version)
+            Logger.signing.info("SDK patch: \(result ?? "no result")")
         }
     }
     

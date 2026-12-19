@@ -7,8 +7,6 @@
 
 #import "MachOUtils.h"
 
-#define SDK_VERSION_26_0_0 0x1A0000
-
 /// https://github.com/LiveContainer/LiveContainer/commit/3a029b6bb36c11cc05784a8840d41c7e46af1540
 /// this is licensed under Apache-2.0, bundled when compiled.
 NSString *LCPatchMachOFixupARM64eSlice(const char *path) {
@@ -46,7 +44,7 @@ NSString *LCPatchMachOFixupARM64eSlice(const char *path) {
 	return nil;
 }
 
-static NSString *PatchMachOAtOffset(void *mapped, size_t fileSize, off_t offset, uint32_t index) {
+static NSString *PatchMachOAtOffset(void *mapped, size_t fileSize, off_t offset, uint32_t index, uint32_t sdkVersion) {
 	uint8_t *base = (uint8_t *)mapped + offset;
 	
 	if ((size_t)(offset + sizeof(struct mach_header_64)) > fileSize) {
@@ -59,26 +57,36 @@ static NSString *PatchMachOAtOffset(void *mapped, size_t fileSize, off_t offset,
 	}
 	
 	struct load_command *cmd = (struct load_command *)(base + sizeof(struct mach_header_64));
+	struct version_min_command *versionMin = NULL;
 	
 	for (uint32_t i = 0; i < header->ncmds; i++) {
 		uint8_t *cmdEnd = (uint8_t *)cmd + sizeof(struct load_command);
-		if ((size_t)(cmdEnd - (uint8_t *)mapped) > fileSize) {
+		if ((size_t)(cmdEnd - (uint8_t *)mapped) > fileSize || cmd->cmdsize == 0) {
 			return [NSString stringWithFormat:@"Slice %u: Load command exceeds file size", index];
 		}
 		
 		if (cmd->cmd == LC_BUILD_VERSION) {
 			struct build_version_command *bvc = (struct build_version_command *)cmd;
-			bvc->sdk = SDK_VERSION_26_0_0;
-			return [NSString stringWithFormat:@"Slice %u: Patched LC_BUILD_VERSION to SDK 26.0", index];
+			bvc->sdk = sdkVersion;
+			return [NSString stringWithFormat:@"Slice %u: Patched LC_BUILD_VERSION sdk to 0x%06X", index, sdkVersion];
+		}
+		
+		if (cmd->cmd == LC_VERSION_MIN_IPHONEOS && versionMin == NULL) {
+			versionMin = (struct version_min_command *)cmd;
 		}
 		
 		cmd = (struct load_command *)((uint8_t *)cmd + cmd->cmdsize);
 	}
 	
-	return [NSString stringWithFormat:@"Slice %u: LC_BUILD_VERSION not found", index];
+	if (versionMin != NULL) {
+		versionMin->sdk = sdkVersion;
+		return [NSString stringWithFormat:@"Slice %u: Patched LC_VERSION_MIN_IPHONEOS sdk to 0x%06X", index, sdkVersion];
+	}
+	
+	return [NSString stringWithFormat:@"Slice %u: no version command found", index];
 }
 
-NSString *LCPatchMachOForSDK26(const char *path) {
+NSString *LCPatchMachOSDKVersion(const char *path, uint32_t sdkVersion) {
 	int fd = open(path, O_RDWR, 0600);
 	if(fd < 0) {
 		return [NSString stringWithFormat:@"Failed to open %s: %s", path, strerror(errno)];
@@ -101,11 +109,11 @@ NSString *LCPatchMachOForSDK26(const char *path) {
 		
 		for (uint32_t i = 0; i < nfat; i++) {
 			uint32_t offset = OSSwapBigToHostInt32(archs[i].offset);
-			NSString *sliceResult = PatchMachOAtOffset(map, s.st_size, offset, i);
+			NSString *sliceResult = PatchMachOAtOffset(map, s.st_size, offset, i, sdkVersion);
 			[result appendFormat:@"%@\n", sliceResult];
 		}
 	} else if (magic == MH_MAGIC_64) {
-		NSString *mainResult = PatchMachOAtOffset(map, s.st_size, 0, 0);
+		NSString *mainResult = PatchMachOAtOffset(map, s.st_size, 0, 0, sdkVersion);
 		[result appendFormat:@"%@\n", mainResult];
 	} else {
 		munmap(map, s.st_size);
@@ -113,6 +121,7 @@ NSString *LCPatchMachOForSDK26(const char *path) {
 		return [NSString stringWithFormat:@"Unsupported binary format %s: %s", path, strerror(errno)];
 	}
 	
+	msync(map, s.st_size, MS_SYNC);
 	munmap(map, s.st_size);
 	close(fd);
 	return result;
