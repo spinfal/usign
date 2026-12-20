@@ -42,21 +42,21 @@ enum LocalCertificateAuthority {
 		let notAfter = now.addingTimeInterval(TimeInterval(validityDays) * 24 * 60 * 60)
 
 		// Root CA. Its private key never leaves this function.
-		let caKey = Certificate.PrivateKey(P256.Signing.PrivateKey())
+		let caKey = X509.Certificate.PrivateKey(P256.Signing.PrivateKey())
 		let caName = try DistinguishedName {
 			CommonName("uSign Local CA \(Self._shortID())")
 			OrganizationName("uSign")
 		}
-		let caCertificate = try Certificate(
+		let caCertificate = try X509.Certificate(
 			version: .v3,
-			serialNumber: Certificate.SerialNumber(),
+			serialNumber: X509.Certificate.SerialNumber(),
 			publicKey: caKey.publicKey,
 			notValidBefore: notBefore,
 			notValidAfter: notAfter,
 			issuer: caName,
 			subject: caName,
 			signatureAlgorithm: .ecdsaWithSHA256,
-			extensions: try Certificate.Extensions {
+			extensions: try X509.Certificate.Extensions {
 				Critical(BasicConstraints.isCertificateAuthority(maxPathLength: 0))
 				Critical(KeyUsage(keyCertSign: true, cRLSign: true))
 				SubjectKeyIdentifier(hash: caKey.publicKey)
@@ -65,10 +65,10 @@ enum LocalCertificateAuthority {
 		)
 
 		// Server certificate signed by the CA above
-		let leafKey = Certificate.PrivateKey(P256.Signing.PrivateKey())
-		let leafCertificate = try Certificate(
+		let leafKey = X509.Certificate.PrivateKey(P256.Signing.PrivateKey())
+		let leafCertificate = try X509.Certificate(
 			version: .v3,
-			serialNumber: Certificate.SerialNumber(),
+			serialNumber: X509.Certificate.SerialNumber(),
 			publicKey: leafKey.publicKey,
 			notValidBefore: notBefore,
 			notValidAfter: notAfter,
@@ -78,7 +78,7 @@ enum LocalCertificateAuthority {
 				OrganizationName("uSign")
 			},
 			signatureAlgorithm: .ecdsaWithSHA256,
-			extensions: try Certificate.Extensions {
+			extensions: try X509.Certificate.Extensions {
 				Critical(BasicConstraints.notCertificateAuthority)
 				Critical(KeyUsage(digitalSignature: true, keyEncipherment: true))
 				try ExtendedKeyUsage([.serverAuth])
@@ -105,7 +105,7 @@ enum LocalCertificateAuthority {
 	static func expiry(ofPEMCertificateAt url: URL) -> Date? {
 		guard
 			let pem = try? String(contentsOf: url, encoding: .utf8),
-			let certificate = try? Certificate(pemEncoded: pem)
+			let certificate = try? X509.Certificate(pemEncoded: pem)
 		else {
 			return nil
 		}
