@@ -29,8 +29,20 @@ enum LocalCertificateAuthority {
 		var commonName: String
 	}
 
-	/// Host used in install URLs. The certificate carries it as an IP address.
-	static let commonName = "127.0.0.1"
+	/// Host used in install URLs. iOS rejects install manifests on a loopback address
+	/// ("The manifest URL isn't external"), so this must be a public name whose DNS
+	/// answer is 127.0.0.1. sslip.io answers with the IP written in the name.
+	static let commonName = "127-0-0-1.sslip.io"
+	
+	/// Every name the server certificate covers. Spare public names let the host change
+	/// later without the user trusting a new certificate.
+	static let dnsNames = [
+		commonName,
+		"127.0.0.1.nip.io",
+		"lvh.me",
+		"local.spin.rip",
+		"localhost",
+	]
 
 	/// Apple rejects TLS server certificates valid for longer than 825 days
 	static let validityDays = 800
@@ -82,8 +94,7 @@ enum LocalCertificateAuthority {
 				Critical(BasicConstraints.notCertificateAuthority)
 				Critical(KeyUsage(digitalSignature: true, keyEncipherment: true))
 				try ExtendedKeyUsage([.serverAuth])
-				SubjectAlternativeNames([
-					.dnsName("localhost"),
+				SubjectAlternativeNames(dnsNames.map { GeneralName.dnsName($0) } + [
 					.ipAddress(ASN1OctetString(contentBytes: [127, 0, 0, 1])),
 					.ipAddress(ASN1OctetString(contentBytes: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])),
 				])
