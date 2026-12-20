@@ -134,6 +134,10 @@ struct InstallPreviewView: View {
 				
 				if await !isSharing {
                     if await _installationMethod == 0 {
+                        // Fully Local needs its hostname to resolve to this device
+                        if await _serverMethod == 0 {
+                            try LocalHostCheck.verify()
+                        }
                         await MainActor.run {
                             installer.packageUrl = packageUrl
                             viewModel.status = .ready

@@ -96,6 +96,15 @@ struct BulkInstallProgressView: View {
                 let packageUrl = try await handler.archive()
                 
                 if await _installationMethod == 0 {
+                    // Fully Local needs its hostname to resolve to this device
+                    if await _serverMethod == 0 {
+                        do {
+                            try LocalHostCheck.verify()
+                        } catch {
+                            await MainActor.run { viewModel.status = .broken(error) }
+                            return
+                        }
+                    }
                     await MainActor.run {
                         installer.packageUrl = packageUrl
                         viewModel.status = .ready
