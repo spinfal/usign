@@ -198,6 +198,7 @@ struct LibraryView: View {
 					selectedAppDylibsPresenting: $_selectedAppDylibsPresenting,
 					onDelete: {
 						_selectedDetailAppID = nil
+						_showsDetailWhenCompact = false
 						Storage.shared.deleteApp(for: app)
 					}
 				)
@@ -307,7 +308,8 @@ extension LibraryView {
 	) -> some View {
 		if #available(iOS 17, *) {
 			NavigationSplitView(preferredCompactColumn: Binding(
-				get: { _showsDetailWhenCompact ? .detail : .sidebar },
+				// Without a selected app there is nothing to push, so stay on the list
+				get: { _showsDetailWhenCompact && _selectedDetailApp != nil ? .detail : .sidebar },
 				set: { _showsDetailWhenCompact = $0 == .detail }
 			)) {
 				sidebar()
@@ -337,6 +339,7 @@ extension LibraryView {
 		guard let id = _selectedDetailAppID else { return }
 		if !ids.contains(id) {
 			_selectedDetailAppID = nil
+			_showsDetailWhenCompact = false
 		}
 	}
 	
