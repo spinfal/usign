@@ -19,17 +19,16 @@ struct AppIconOption {
 
 // MARK: - View
 struct AppIconView: View {
-    @State private var selectedIcon: String? = UIApplication.shared.alternateIconName
+    @State private var selectedIcon: String? = AppIconView._currentIcon()
+    @AppStorage(AnimatedIconManager.enabledKey) private var _animatedIcon = false
     
-    private let appIcons: [AppIconOption] = [
-        AppIconOption(
-            id: "primary",
-            title: "Default",
-            subtitle: "Ksign",
-            iconName: "AppIcon",
-            alternateIconName: nil
-        ),
-        
+    private let usignIcons: [AppIconOption] = [
+        AppIconOption(id: "primary", title: "Default", subtitle: "uSign", iconName: "AppIcon", alternateIconName: nil),
+    ]
+    
+    // Upstream Ksign icons, kept in their own category
+    private let ksignIcons: [AppIconOption] = [
+        AppIconOption(id: "ksign_default", title: "Ksign", subtitle: "Ksign", iconName: "ksign_default", alternateIconName: "ksign_default"),
         AppIconOption(id: "kana_peek", title: "Peek", subtitle: "Kana", iconName: "kana_peek", alternateIconName: "kana_peek"),
         AppIconOption(id: "kana_love", title: "Love", subtitle: "Kana", iconName: "kana_love", alternateIconName: "kana_love"),
         AppIconOption(id: "kana_ded", title: "Skull", subtitle: "Kana", iconName: "kana_ded", alternateIconName: "kana_ded"),
@@ -38,15 +37,36 @@ struct AppIconView: View {
     // MARK: Body
     var body: some View {
         NBList(.localized("App Icon")) {
-            NBSection(.localized("Available Icons")) {
-                ForEach(appIcons, id: \.id) { iconOption in
+            NBSection("uSign") {
+                ForEach(usignIcons, id: \.id) { iconOption in
+                    _iconCell(for: iconOption)
+                }
+                Toggle(.localized("Animated Icon"), systemImage: "bird", isOn: $_animatedIcon)
+                    .disabled(!AnimatedIconManager.isSupported)
+            } footer: {
+                Text(AnimatedIconManager.isSupported
+                    ? .localized("While uSign is in the background, its icon turns from a u into a bird and back. Uses the default uSign icon, keeps uSign awake with silent audio, and stops after 5 minutes.")
+                    : .localized("This iOS version does not allow animated icons."))
+            }
+            
+            NBSection("Ksign") {
+                ForEach(ksignIcons, id: \.id) { iconOption in
                     _iconCell(for: iconOption)
                 }
             }
         }
         .onAppear {
-            selectedIcon = UIApplication.shared.alternateIconName
+            selectedIcon = Self._currentIcon()
         }
+        .onChange(of: _animatedIcon) { enabled in
+            if !enabled { AnimatedIconManager.shared.disable() }
+        }
+    }
+    
+    /// Animation frames count as the default icon
+    private static func _currentIcon() -> String? {
+        let name = UIApplication.shared.alternateIconName
+        return name?.hasPrefix("usign_anim_") == true ? nil : name
     }
 }
 

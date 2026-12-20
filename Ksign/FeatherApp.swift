@@ -94,6 +94,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // Fully Local installs use a certificate made on the device (backloop.dev is gone)
         FR.ensureLocalSSLCertificates()
         _addDefaultCertificates()
+        AnimatedIconManager.shared.install()
 
         return true
     }
