@@ -16,7 +16,7 @@ import SystemConfiguration.CaptiveNetwork
 // MARK: - Class extension: TLS/Setup
 extension ServerInstaller {
 	// MARK: Setup
-	private static let env: Environment = {
+	static let env: Environment = {
 		var env = try! Environment.detect()
 		try! LoggingSystem.bootstrap(from: &env)
 		return env

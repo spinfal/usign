@@ -155,39 +155,48 @@ enum FR {
 		HeartbeatManager.shared.start(true)
 	}
 	
-	#if SERVER
-	static func downloadSSLCertificates(
-		from urlString: String,
-		completion: @escaping (Bool) -> Void
-	) {
-		let generator = UINotificationFeedbackGenerator()
-		generator.prepare()
+	/// Folder the install server reads its certificate files from
+	static var serverDirectory: URL {
+		URL.documentsDirectory.appendingPathComponent("App").appendingPathComponent("Server")
+	}
+	
+	/// The root CA the user installs and trusts for Fully Local installs
+	static var localCertificateAuthorityURL: URL {
+		serverDirectory.appendingPathComponent("uSign Local CA.cer")
+	}
+	
+	/// Makes a new on-device CA and server certificate for Fully Local installs.
+	/// The user has to trust the new CA again afterwards.
+	static func generateLocalSSLCertificates() throws {
+		let pack = try LocalCertificateAuthority.generate()
+		let serverDir = serverDirectory
 		
-		NBFetchService().fetch(from: urlString) { (result: Result<ServerPackModel, Error>) in
-			switch result {
-			case .success(let pack):
-				do {
-					let serverDir = URL.documentsDirectory.appendingPathComponent("App").appendingPathComponent("Server")
-					let pemURL = serverDir.appendingPathComponent("server.pem")
-					let crtURL = serverDir.appendingPathComponent("server.crt")
-					let commonNameURL = serverDir.appendingPathComponent("commonName.txt")
-					
-					try FileManager.default.createDirectoryIfNeeded(at: serverDir)
-					try pack.key.write(to: pemURL, atomically: true, encoding: .utf8)
-					try pack.cert.write(to: crtURL, atomically: true, encoding: .utf8)
-					try pack.info.domains.commonName.write(to: commonNameURL, atomically: true, encoding: .utf8)
-					
-					generator.notificationOccurred(.success)
-					completion(true)
-				} catch {
-					completion(false)
-				}
-			case .failure(_):
-				completion(false)
-			}
+		try FileManager.default.createDirectoryIfNeeded(at: serverDir)
+		try pack.key.write(to: serverDir.appendingPathComponent("server.pem"), atomically: true, encoding: .utf8)
+		try pack.cert.write(to: serverDir.appendingPathComponent("server.crt"), atomically: true, encoding: .utf8)
+		try pack.commonName.write(to: serverDir.appendingPathComponent("commonName.txt"), atomically: true, encoding: .utf8)
+		try pack.caDER.write(to: localCertificateAuthorityURL, options: .atomic)
+	}
+	
+	/// Makes local certificates when they are missing, left over from backloop.dev, or close to expiry
+	static func ensureLocalSSLCertificates() {
+		let serverDir = serverDirectory
+		let crtURL = serverDir.appendingPathComponent("server.crt")
+		let commonName = try? String(contentsOf: serverDir.appendingPathComponent("commonName.txt"), encoding: .utf8)
+			.trimmingCharacters(in: .whitespacesAndNewlines)
+		let expiry = LocalCertificateAuthority.expiry(ofPEMCertificateAt: crtURL)
+		
+		let isOurs = commonName == LocalCertificateAuthority.commonName
+			&& FileManager.default.fileExists(atPath: localCertificateAuthorityURL.path)
+		let isFresh = (expiry ?? .distantPast) > Date().addingTimeInterval(7 * 24 * 60 * 60)
+		guard !(isOurs && isFresh) else { return }
+		
+		do {
+			try generateLocalSSLCertificates()
+		} catch {
+			print("Could not make local SSL certificates: \(error)")
 		}
 	}
-	#endif
 	
 	static func handleSource(
 		_ urlString: String,
