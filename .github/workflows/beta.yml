@@ -1,16 +1,7 @@
 name: Beta Build
 
+# Only runs when started by hand from the Actions tab
 on:
-  push:
-    branches: [ "**" ]
-    # Changes that cannot affect the app do not need a macOS build
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "server/**"
-      - "LICENSE*"
-      - "repo.json"
-      - ".github/ISSUE_TEMPLATE/**"
   workflow_dispatch:
     inputs:
       screenshots:
@@ -18,7 +9,7 @@ on:
         type: boolean
         default: false
 
-# A newer push to the same branch replaces a run that is still going
+# Starting a new run on a branch cancels one still going there
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
