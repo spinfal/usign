@@ -87,6 +87,13 @@ struct ExtendedTabbarView: View {
 				_selection = "tab.\(TabEnum.library.rawValue)"
 			}
 		}
+		.onChange(of: _sources.count) {
+			// The selected repo was deleted, so its tab no longer exists
+			if _selection.hasPrefix("source."), _selection != "source.all",
+			   !_sources.contains(where: { "source.\($0.identifier ?? "")" == _selection }) {
+				_selection = "source.all"
+			}
+		}
 		.sheet(isPresented: $_isAddingPresenting) {
 			SourcesAddView()
 				.presentationDetents([.medium])
