@@ -39,11 +39,14 @@ extension ServerInstaller {
 	}
 	
 	var externalServerLink: String {
-		let baseUrl = "https://api.palera.in/genPlist?bundleid=\(app.identifier!)&name=\(app.name!)&version=\(app.version!)&fetchurl=\(self.payloadEndpoint.absoluteString)"
-		let encodedBaseUrl = baseUrl.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
-		let finalEncodedUrl = encodedBaseUrl.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-		
-		return finalEncodedUrl
+		// Encode each value on its own so a name with & or = can't add or replace parameters
+		let valueSafe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+		func value(_ string: String?) -> String {
+			(string ?? "").addingPercentEncoding(withAllowedCharacters: valueSafe) ?? ""
+		}
+		let baseUrl = "https://api.palera.in/genPlist?bundleid=\(value(app.identifier))&name=\(value(app.name))&version=\(value(app.version))&fetchurl=\(value(self.payloadEndpoint.absoluteString))"
+		// Encoded again because the whole link sits inside the itms-services url parameter
+		return baseUrl.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? baseUrl
 	}
 
 	var iTunesLink: String {
@@ -110,7 +113,7 @@ extension ServerInstaller {
 				],
 				[
 					"kind": "display-image",
-					"url": "https://raw.githubusercontent.com/Nyasami/Ksign/refs/heads/main/Ksign/Resources/Assets.xcassets/AppIcons/AppIcon.appiconset/Ksign-default.png",
+					"url": "https://raw.githubusercontent.com/spinfal/usign/refs/heads/main/Ksign/Resources/Assets.xcassets/AppIcon.appiconset/usign-light.png",
 				],
 			],
 			"metadata": [

@@ -254,21 +254,29 @@ extension BulkSigningView {
 		_isSigning = true
 
 		
-		for config in _configs {
-			FR.signPackageFile(
-				config.app,
-				using: config.options,
-				icon: config.icon,
-				certificate: _selectedCert()
-			) { [self] error in
+		let configs = _configs
+		let certificate = _selectedCert()
+		// One app at a time. Signing them all at once ran several zsign jobs in parallel (upstream issue #156)
+		Task { @MainActor in
+			for config in configs {
+				let error: Error? = await withCheckedContinuation { continuation in
+					FR.signPackageFile(
+						config.app,
+						using: config.options,
+						icon: config.icon,
+						certificate: certificate
+					) { error in
+						continuation.resume(returning: error)
+					}
+				}
 				if let error {
 					UIAlertController.showAlertWithOk(title: "Error", message: error.localizedDescription)
 				}
-				DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-					NotificationCenter.default.post(name: NSNotification.Name("ksign.bulkSigningFinished"), object: nil)
-				}
-				dismiss()
 			}
+			DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+				NotificationCenter.default.post(name: NSNotification.Name("ksign.bulkSigningFinished"), object: nil)
+			}
+			dismiss()
 		}
 
 	}

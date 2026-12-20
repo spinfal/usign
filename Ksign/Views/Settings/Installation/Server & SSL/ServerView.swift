@@ -18,8 +18,6 @@ struct ServerView: View {
 		.localized("Semi Local")
 	]
 	
-	private let _dataService = NBFetchService()
-	private let _serverPackUrl = "https://backloop.dev/pack.json"
 	
 	var body: some View {
 		Group {
@@ -34,24 +32,50 @@ struct ServerView: View {
 			}
 			
 			Section {
-				Button(.localized("Update SSL Certificates"), systemImage: "arrow.down.doc") {
-					FR.downloadSSLCertificates(from: _serverPackUrl) { success in
-						if !success {
-							DispatchQueue.main.async {
-								UIAlertController.showAlertWithOk(
-									title: .localized("SSL Certificates"),
-									message: .localized("Failed to download, check your internet connection and try again.")
-								)
-							}
-						}
-					}
+				Button(.localized("Install Local Certificate"), systemImage: "checkmark.seal") {
+					_installCertificateAuthority()
 				}
+				Button(.localized("Regenerate Local Certificate"), systemImage: "arrow.triangle.2.circlepath") {
+					_regenerateCertificates()
+				}
+			} header: {
+				Text(.localized("Fully Local Certificate"))
+			} footer: {
+				Text(.localized("Fully Local installs only work once this device trusts a certificate that uSign creates. Tap Install Local Certificate and allow the download in Safari. Install it in Settings > General > VPN & Device Management, then turn on full trust in Settings > General > About > Certificate Trust Settings. The certificate is only valid for uSign's own local server."))
 			}
 		}
 		.onChange(of: _serverMethod) { _ in
 			UIAlertController.showAlertWithRestart(
 				title: .localized("Restart Required"),
 				message: .localized("These changes require a restart of the app")
+			)
+		}
+	}
+	
+	private func _installCertificateAuthority() {
+		FR.ensureLocalSSLCertificates()
+		do {
+			try CertificateTrustServer.shared.openInSafari()
+		} catch {
+			UIAlertController.showAlertWithOk(
+				title: .localized("Local Certificate"),
+				message: error.localizedDescription
+			)
+		}
+	}
+	
+	private func _regenerateCertificates() {
+		do {
+			try FR.generateLocalSSLCertificates()
+			UINotificationFeedbackGenerator().notificationOccurred(.success)
+			UIAlertController.showAlertWithOk(
+				title: .localized("Local Certificate"),
+				message: .localized("uSign made a new certificate. Install and trust it again, then restart uSign. You can remove the old one in Settings > General > VPN & Device Management.")
+			)
+		} catch {
+			UIAlertController.showAlertWithOk(
+				title: .localized("Local Certificate"),
+				message: error.localizedDescription
 			)
 		}
 	}

@@ -19,6 +19,7 @@ struct BulkInstallProgressView: View {
     @StateObject var installer: ServerInstaller
     @State private var _isWebviewPresenting = false
     @State private var progressTask: Task<Void, Never>?
+    @State private var _manifestTimeout: Task<Void, Never>?
     
     init(app: AppInfoPresentable) {
         self.app = app
@@ -36,7 +37,11 @@ struct BulkInstallProgressView: View {
             SafariRepresentableView(url: installer.pageEndpoint).ignoresSafeArea()
         }
         .onReceive(viewModel.$status) { newStatus in
+            _manifestTimeout?.cancel()
+            _manifestTimeout = nil
+            
             if case .ready = newStatus {
+                _manifestTimeout = InstallManifestTimeout.start(for: viewModel)
                 if _serverMethod == 0 {
                     UIApplication.shared.open(URL(string: installer.iTunesLink)!)
                 } else if _serverMethod == 1 {
@@ -65,12 +70,17 @@ struct BulkInstallProgressView: View {
             default:
                 break
             }
+            
+            if case .broken = newStatus {
+                _isWebviewPresenting = false
+            }
         }
         .onAppear(perform: _install)
         .onAppear {
             BackgroundAudioManager.shared.start()
         }
         .onDisappear {
+            _manifestTimeout?.cancel()
             progressTask?.cancel()
             progressTask = nil
             BackgroundAudioManager.shared.stop()
@@ -86,6 +96,15 @@ struct BulkInstallProgressView: View {
                 let packageUrl = try await handler.archive()
                 
                 if await _installationMethod == 0 {
+                    // Fully Local needs its hostname to resolve to this device
+                    if await _serverMethod == 0 {
+                        do {
+                            try LocalHostCheck.verify()
+                        } catch {
+                            await MainActor.run { viewModel.status = .broken(error) }
+                            return
+                        }
+                    }
                     await MainActor.run {
                         installer.packageUrl = packageUrl
                         viewModel.status = .ready
