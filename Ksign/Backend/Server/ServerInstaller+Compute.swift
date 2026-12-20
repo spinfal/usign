@@ -38,12 +38,25 @@ extension ServerInstaller {
 		return comps.url!
 	}
 	
+	/// Public HTTPS service that hands iOS the install manifest, so no certificate has to be trusted.
+	/// The app itself still downloads from this device.
+	static let defaultManifestServer = "https://ipa.tools.spin.rip/genPlist"
+	static let manifestServerKey = "usign.manifestServer"
+	
+	static var manifestServer: String {
+		let saved = UserDefaults.standard.string(forKey: manifestServerKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+		return saved.isEmpty ? defaultManifestServer : saved
+	}
+	
 	var externalServerLink: String {
-		let baseUrl = "https://api.palera.in/genPlist?bundleid=\(app.identifier!)&name=\(app.name!)&version=\(app.version!)&fetchurl=\(self.payloadEndpoint.absoluteString)"
-		let encodedBaseUrl = baseUrl.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
-		let finalEncodedUrl = encodedBaseUrl.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-		
-		return finalEncodedUrl
+		// Each value is encoded on its own, so names with & or = stay intact
+		let valueSafe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+		func value(_ s: String?) -> String {
+			(s ?? "").addingPercentEncoding(withAllowedCharacters: valueSafe) ?? ""
+		}
+		let manifestUrl = "\(Self.manifestServer)?bundleid=\(value(app.identifier))&name=\(value(app.name))&version=\(value(app.version))&fetchurl=\(value(self.payloadEndpoint.absoluteString))"
+		// Encoded again because it travels inside the itms-services url parameter
+		return manifestUrl.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
 	}
 
 	var iTunesLink: String {

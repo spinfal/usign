@@ -12,6 +12,7 @@ import NimbleViews
 struct ServerView: View {
 	@AppStorage("Feather.ipFix") private var _ipFix: Bool = false
 	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 1
+	@AppStorage(ServerInstaller.manifestServerKey) private var _manifestServer: String = ""
 	
 	private let _serverMethods: [String] = [
 		.localized("Fully Local"), 
@@ -29,6 +30,21 @@ struct ServerView: View {
 				}
 				Toggle(.localized("Only use localhost address"), systemImage: "lifepreserver", isOn: $_ipFix)
 					.disabled(_serverMethod != 1)
+			} footer: {
+				Text(_serverMethod == 1
+					? .localized("Semi Local needs no certificate. iOS gets the install manifest from uSign's manifest service over the internet, and the app itself installs straight from this device.")
+					: .localized("Fully Local works offline, but this device has to trust a certificate uSign makes (see below)."))
+			}
+			
+			Section {
+				TextField(ServerInstaller.defaultManifestServer, text: $_manifestServer)
+					.keyboardType(.URL)
+					.textInputAutocapitalization(.never)
+					.autocorrectionDisabled()
+			} header: {
+				Text(.localized("Manifest Service"))
+			} footer: {
+				Text(.localized("Used by Semi Local. Leave empty for the default. Only change this if you run your own copy of the service."))
 			}
 			
 			Section {
