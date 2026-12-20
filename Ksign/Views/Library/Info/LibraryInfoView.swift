@@ -30,6 +30,7 @@ struct LibraryInfoView: View {
 struct LibraryInfoContent<Leading: View>: View {
 	var app: AppInfoPresentable
 	var leading: Leading
+	@State private var _minimumOSVersion: String?
 	
 	init(app: AppInfoPresentable, @ViewBuilder leading: () -> Leading) {
 		self.app = app
@@ -56,6 +57,7 @@ struct LibraryInfoContent<Leading: View>: View {
 				}
 			}
 		}
+		.task(id: app.uuid) { _readMinimumOSVersion(for: app) }
 	}
 }
 
@@ -76,6 +78,10 @@ extension LibraryInfoContent {
 			
 			if let ver = app.version {
 				_infoCell(.localized("Version"), desc: ver)
+			}
+			
+			if let minimumOSVersion = _minimumOSVersion {
+				_infoCell(.localized("Minimum OS"), desc: minimumOSVersion)
 			}
 			
 			if let id = app.identifier {
@@ -125,5 +131,18 @@ extension LibraryInfoContent {
 		LabeledContent(title) {
 			Text(desc)
 		}
+	}
+	
+	// From upstream PR #141 by Am1nCmd
+	private func _readMinimumOSVersion(for app: AppInfoPresentable) {
+		guard
+			let appDirectory = Storage.shared.getAppDirectory(for: app),
+			let infoPlist = NSDictionary(contentsOf: appDirectory.appendingPathComponent("Info.plist")),
+			let minimumOSVersion = infoPlist["MinimumOSVersion"] as? String
+		else {
+			_minimumOSVersion = nil
+			return
+		}
+		_minimumOSVersion = minimumOSVersion
 	}
 }
