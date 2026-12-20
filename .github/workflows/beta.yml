@@ -1,9 +1,18 @@
 name: Beta Build
 
+# Only runs when started by hand from the Actions tab
 on:
-  push:
-    branches: [ "**" ]
   workflow_dispatch:
+    inputs:
+      screenshots:
+        description: "Also take iPhone Duo and iPad simulator screenshots"
+        type: boolean
+        default: false
+
+# Starting a new run on a branch cancels one still going there
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -75,6 +84,8 @@ jobs:
 
   duo-preview:
     name: iPhone Duo Preview
+    # Simulator screenshots are slow, so they only run when asked for
+    if: github.event_name == 'workflow_dispatch' && inputs.screenshots
     runs-on: xcode-27
 
     steps:
