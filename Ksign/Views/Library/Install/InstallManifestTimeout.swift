@@ -13,7 +13,7 @@ enum InstallManifestTimeoutError: LocalizedError {
 	case noManifestRequest
 
 	var errorDescription: String? {
-		.localized("iOS never asked for the install manifest, so the install was stopped. The local server's certificate may be expired or untrusted. Try a different installation method in Settings, under Installation.")
+		.localized("iOS never connected to uSign, so the install was stopped. The local server's certificate may have expired or may not be trusted. Try another installation method in Settings > Installation.")
 	}
 }
 

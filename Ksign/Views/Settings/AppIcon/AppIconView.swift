@@ -45,8 +45,8 @@ struct AppIconView: View {
                     .disabled(!AnimatedIconManager.isSupported)
             } footer: {
                 Text(AnimatedIconManager.isSupported
-                    ? .localized("While uSign is in the background, its icon turns from a u into a bird and back. Uses the default uSign icon, keeps uSign awake with silent audio, and stops after 5 minutes.")
-                    : .localized("This iOS version does not allow animated icons."))
+                    ? .localized("When uSign is in the background, its icon turns from a u into a bird and back. This only works with the default uSign icon. uSign plays silent audio to stay awake while it animates, and stops after 5 minutes.")
+                    : .localized("This version of iOS doesn't support animated icons."))
             }
             
             NBSection("Ksign") {

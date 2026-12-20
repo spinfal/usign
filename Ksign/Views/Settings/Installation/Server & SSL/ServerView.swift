@@ -41,7 +41,7 @@ struct ServerView: View {
 			} header: {
 				Text(.localized("Fully Local Certificate"))
 			} footer: {
-				Text(.localized("Fully Local installs need this device to trust a certificate uSign made on it. Tap Install Local Certificate and allow the download in Safari. Then go to Settings, General, VPN & Device Management to install it, and turn it on in Settings, General, About, Certificate Trust Settings. The certificate only works for this device's own local server."))
+				Text(.localized("Fully Local installs only work once this device trusts a certificate that uSign creates. Tap Install Local Certificate and allow the download in Safari. Install it in Settings > General > VPN & Device Management, then turn on full trust in Settings > General > About > Certificate Trust Settings. The certificate is only valid for uSign's own local server."))
 			}
 		}
 		.onChange(of: _serverMethod) { _ in
@@ -70,7 +70,7 @@ struct ServerView: View {
 			UINotificationFeedbackGenerator().notificationOccurred(.success)
 			UIAlertController.showAlertWithOk(
 				title: .localized("Local Certificate"),
-				message: .localized("A new certificate was made. Install and trust it again, then restart uSign. You can remove the old one in Settings, General, VPN & Device Management.")
+				message: .localized("uSign made a new certificate. Install and trust it again, then restart uSign. You can remove the old one in Settings > General > VPN & Device Management.")
 			)
 		} catch {
 			UIAlertController.showAlertWithOk(

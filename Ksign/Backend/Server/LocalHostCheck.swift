@@ -17,9 +17,9 @@ enum LocalHostCheckError: LocalizedError {
 	var errorDescription: String? {
 		switch self {
 		case let .notLoopback(host, address):
-			return .localized("Your DNS answers \(host) with \(address) instead of 127.0.0.1, so iOS cannot reach uSign. This usually means a DNS filter blocks private addresses (DNS rebinding protection). Allow \(host) in your DNS filter, or use Semi Local or the idevice installation method.")
+			return .localized("Your DNS returns \(address) for \(host) instead of 127.0.0.1, so iOS can't reach uSign. This usually happens when a DNS filter blocks private addresses (DNS rebinding protection). Allow \(host) in your filter, or switch to Semi Local or the idevice installation method.")
 		case let .unresolved(host):
-			return .localized("\(host) could not be looked up, so iOS cannot reach uSign. Check your connection and DNS filter, or use Semi Local or the idevice installation method.")
+			return .localized("uSign couldn't look up \(host), so iOS can't reach it. Check your connection and DNS filter, or switch to Semi Local or the idevice installation method.")
 		}
 	}
 }
