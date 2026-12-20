@@ -22,6 +22,7 @@ struct InstallPreviewView: View {
 	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 1
 	@State private var _isWebviewPresenting = false
     @State private var progressTask: Task<Void, Never>?
+	@State private var _manifestTimeout: Task<Void, Never>?
 	
 	var app: AppInfoPresentable
 	@StateObject var viewModel: InstallerStatusViewModel
@@ -48,7 +49,11 @@ struct InstallPreviewView: View {
 			SafariRepresentableView(url: installer.pageEndpoint).ignoresSafeArea()
 		}
 		.onReceive(viewModel.$status) { newStatus in
+			_manifestTimeout?.cancel()
+			_manifestTimeout = nil
+			
 			if case .ready = newStatus {
+				_manifestTimeout = InstallManifestTimeout.start(for: viewModel)
 				if _serverMethod == 0 {
 					UIApplication.shared.open(URL(string: installer.iTunesLink)!)
 				} else if _serverMethod == 1 {
@@ -77,12 +82,25 @@ struct InstallPreviewView: View {
             default:
                 break
             }
+			
+			if case .broken(let error) = newStatus, error is InstallManifestTimeoutError {
+				_isWebviewPresenting = false
+				// Give the web sheet time to close so the alert has somewhere to show
+				DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+					UIAlertController.showAlertWithOk(
+						title: .localized("Install"),
+						message: error.localizedDescription,
+						action: { dismiss() }
+					)
+				}
+			}
 		}
 		.onAppear(perform: _install)
 		.onAppear {
 			BackgroundAudioManager.shared.start()
 		}
 		.onDisappear {
+			_manifestTimeout?.cancel()
             progressTask?.cancel()
             progressTask = nil
 			BackgroundAudioManager.shared.stop()
