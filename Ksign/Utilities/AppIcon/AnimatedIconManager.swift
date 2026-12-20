@@ -14,7 +14,7 @@ final class AnimatedIconManager: NSObject {
 	static let shared = AnimatedIconManager()
 
 	static let enabledKey = "usign.animatedAppIcon"
-	static let frameCount = 72
+	static let frameCount = 96
 	static let framesPerSecond: Double = 24
 	/// Stops on its own after this long so it cannot drain the battery all day
 	static let maxDuration: TimeInterval = 5 * 60
