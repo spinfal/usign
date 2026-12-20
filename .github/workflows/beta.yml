@@ -3,7 +3,25 @@ name: Beta Build
 on:
   push:
     branches: [ "**" ]
+    # Changes that cannot affect the app do not need a macOS build
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "server/**"
+      - "LICENSE*"
+      - "repo.json"
+      - ".github/ISSUE_TEMPLATE/**"
   workflow_dispatch:
+    inputs:
+      screenshots:
+        description: "Also take iPhone Duo and iPad simulator screenshots"
+        type: boolean
+        default: false
+
+# A newer push to the same branch replaces a run that is still going
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -75,6 +93,8 @@ jobs:
 
   duo-preview:
     name: iPhone Duo Preview
+    # Simulator screenshots are slow, so they only run when asked for
+    if: github.event_name == 'workflow_dispatch' && inputs.screenshots
     runs-on: xcode-27
 
     steps:
