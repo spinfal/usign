@@ -40,7 +40,7 @@ struct SettingsDonationCellView: View {
 		VStack(alignment: .center, spacing: 12) {
             Image(uiImage: (UIImage(named: "Kana_love"))!).resizable().frame(width: 60, height: 60)
 			
-			Text(.localized("Donations"))
+			Text(.localized("Support Ksign"))
 				.font(.title)
 				.bold()
 		}

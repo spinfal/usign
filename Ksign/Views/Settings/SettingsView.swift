@@ -38,6 +38,12 @@ struct SettingsView: View {
     }
     
     
+	// uSign links, shown first
+	private let _usignGithubUrl = "https://github.com/spinfal/usign"
+	private let _usignDiscordUrl = "https://out.spin.rip/discord"
+	private let _usignTwitterUrl = "https://out.spin.rip/twitter"
+	private let _usignSiteUrl = "https://spin.rip/"
+	// Upstream Ksign links, kept in their own section
 	private let _donationsUrl = "https://github.com/sponsors/nyasami"
 	private let _githubUrl = "https://github.com/nyasami/ksign"
     private let _discordUrl = "https://discord.gg/sfbZfQzVdQ"
@@ -45,10 +51,6 @@ struct SettingsView: View {
     var body: some View {
 		NavigationSplitView {
 			List(selection: $_page) {
-//				#if !NIGHTLY && !DEBUG
-				SettingsDonationCellView(site: _donationsUrl)
-//				#endif
-				
 				_feedback()
 				
 				Section {
@@ -96,6 +98,8 @@ struct SettingsView: View {
 				}
 				
 				_directories()
+				
+				_ksignLinks()
                 
                 Section {
                     NavigationLink(value: SettingsPage.reset) {
@@ -160,20 +164,43 @@ extension SettingsView {
 
 	@ViewBuilder
 	private func _feedback() -> some View {
-		Section {
+		NBSection("uSign") {
 			NavigationLink(value: SettingsPage.about) {
                 Label(.localized("About"), systemImage: "info.circle")
             }
+			Button(.localized("GitHub Repository"), systemImage: "chevron.left.forwardslash.chevron.right") {
+				UIApplication.open(_usignGithubUrl)
+			}
+			Button(.localized("Discord Server"), systemImage: "bubble.left.and.bubble.right") {
+				UIApplication.open(_usignDiscordUrl)
+			}
+			Button(.localized("Twitter"), systemImage: "bird") {
+				UIApplication.open(_usignTwitterUrl)
+			}
+			Button(.localized("Website"), systemImage: "globe") {
+				UIApplication.open(_usignSiteUrl)
+			}
+		}
+	}
+	
+	/// Upstream Ksign, which uSign is built on
+	@ViewBuilder
+	private func _ksignLinks() -> some View {
+		NBSection("Ksign") {
 			Button(.localized("Telegram Channel"), systemImage: "paperplane.circle") {
 				UIApplication.open("https://t.me/KhoinDNS")
 			}
-			Button(.localized("GitHub Repository"), systemImage: "safari") {
+			Button(.localized("GitHub Repository"), systemImage: "chevron.left.forwardslash.chevron.right") {
 				UIApplication.open(_githubUrl)
 			}
-            Button(.localized("Discord Server"), systemImage: "safari") {
+            Button(.localized("Discord Server"), systemImage: "bubble.left.and.bubble.right") {
                 UIApplication.open(_discordUrl)
             }
+		} footer: {
+			Text(.localized("uSign is a modified version of Ksign by Nyasami, which is based on Feather."))
 		}
+		
+		SettingsDonationCellView(site: _donationsUrl)
 	}
 	
 	@ViewBuilder
