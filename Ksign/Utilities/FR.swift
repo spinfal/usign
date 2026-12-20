@@ -155,9 +155,14 @@ enum FR {
 		HeartbeatManager.shared.start(true)
 	}
 	
-	/// Folder the install server reads its certificate files from
+	/// Shared folder, visible in the Files app. Only the public CA certificate goes here.
 	static var serverDirectory: URL {
 		URL.documentsDirectory.appendingPathComponent("App").appendingPathComponent("Server")
+	}
+	
+	/// Private folder for the server certificate and key. Not shared with Files and not backed up.
+	static var privateServerDirectory: URL {
+		URL.applicationSupportDirectory.appendingPathComponent("Server")
 	}
 	
 	/// The root CA the user installs and trusts for Fully Local installs
@@ -169,18 +174,29 @@ enum FR {
 	/// The user has to trust the new CA again afterwards.
 	static func generateLocalSSLCertificates() throws {
 		let pack = try LocalCertificateAuthority.generate()
-		let serverDir = serverDirectory
+		let fileManager = FileManager.default
+		var privateDir = privateServerDirectory
 		
-		try FileManager.default.createDirectoryIfNeeded(at: serverDir)
-		try pack.key.write(to: serverDir.appendingPathComponent("server.pem"), atomically: true, encoding: .utf8)
-		try pack.cert.write(to: serverDir.appendingPathComponent("server.crt"), atomically: true, encoding: .utf8)
-		try pack.commonName.write(to: serverDir.appendingPathComponent("commonName.txt"), atomically: true, encoding: .utf8)
+		try fileManager.createDirectoryIfNeeded(at: privateDir)
+		var noBackup = URLResourceValues()
+		noBackup.isExcludedFromBackup = true
+		try? privateDir.setResourceValues(noBackup)
+		
+		try pack.key.write(to: privateDir.appendingPathComponent("server.pem"), atomically: true, encoding: .utf8)
+		try pack.cert.write(to: privateDir.appendingPathComponent("server.crt"), atomically: true, encoding: .utf8)
+		try pack.commonName.write(to: privateDir.appendingPathComponent("commonName.txt"), atomically: true, encoding: .utf8)
+		
+		try fileManager.createDirectoryIfNeeded(at: serverDirectory)
 		try pack.caDER.write(to: localCertificateAuthorityURL, options: .atomic)
+		// Older builds kept the key in the shared folder
+		for name in ["server.pem", "server.crt", "commonName.txt"] {
+			try? fileManager.removeItem(at: serverDirectory.appendingPathComponent(name))
+		}
 	}
 	
 	/// Makes local certificates when they are missing, left over from backloop.dev, or close to expiry
 	static func ensureLocalSSLCertificates() {
-		let serverDir = serverDirectory
+		let serverDir = privateServerDirectory
 		let crtURL = serverDir.appendingPathComponent("server.crt")
 		let commonName = try? String(contentsOf: serverDir.appendingPathComponent("commonName.txt"), encoding: .utf8)
 			.trimmingCharacters(in: .whitespacesAndNewlines)

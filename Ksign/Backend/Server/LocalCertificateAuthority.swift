@@ -34,15 +34,9 @@ enum LocalCertificateAuthority {
 	/// answer is 127.0.0.1. sslip.io answers with the IP written in the name.
 	static let commonName = "127-0-0-1.sslip.io"
 	
-	/// Every name the server certificate covers. Spare public names let the host change
-	/// later without the user trusting a new certificate.
-	static let dnsNames = [
-		commonName,
-		"127.0.0.1.nip.io",
-		"lvh.me",
-		"local.spin.rip",
-		"localhost",
-	]
+	/// Every name the server certificate covers. Kept to the one public name in use,
+	/// so a copied server key could not be used to impersonate any other site.
+	static let dnsNames = [commonName, "localhost"]
 
 	/// Apple rejects TLS server certificates valid for longer than 825 days
 	static let validityDays = 800

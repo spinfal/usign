@@ -87,6 +87,12 @@ extension ServerInstaller {
 	static func getUrl(_ name: String, ext: String) -> URL? {
 		let fileManager = FileManager.default
 		
+		// Certificates made on the device live in the private folder
+		let privateURL = FR.privateServerDirectory.appendingPathComponent("\(name).\(ext)")
+		if fileManager.fileExists(atPath: privateURL.path) {
+			return privateURL
+		}
+		
 		let serverURL = URL.documentsDirectory.appendingPathComponent("App").appendingPathComponent("Server").appendingPathComponent("\(name).\(ext)")
 		if fileManager.fileExists(atPath: serverURL.path) {
 			return serverURL
