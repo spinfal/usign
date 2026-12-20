@@ -315,6 +315,8 @@ extension SigningHandler {
         if let url = Bundle(url: app)?.executableURL {
             let result = LCPatchMachOSDKVersion(app.appendingPathComponent(url.relativePath).relativePath, version)
             Logger.signing.info("SDK patch: \(result ?? "no result")")
+            // print also reaches the in-app Logs page, which captures stdout
+            print("SDK patch: \(result ?? "no result")")
         }
     }
     
