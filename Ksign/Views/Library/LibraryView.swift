@@ -191,17 +191,21 @@ struct LibraryView: View {
             .environment(\.editMode, $_isEditMode)
 		} detail: {
 			if let app = _selectedDetailApp {
-				LibraryDetailView(
-					app: app,
-					selectedSigningAppPresenting: $_selectedSigningAppPresenting,
-					selectedInstallAppPresenting: $_selectedInstallAppPresenting,
-					selectedAppDylibsPresenting: $_selectedAppDylibsPresenting,
-					onDelete: {
-						_selectedDetailAppID = nil
-						_showsDetailWhenCompact = false
-						Storage.shared.deleteApp(for: app)
-					}
-				)
+				// Own stack so Bundle and Executable pages get a back button, fresh for each app
+				NavigationStack {
+					LibraryDetailView(
+						app: app,
+						selectedSigningAppPresenting: $_selectedSigningAppPresenting,
+						selectedInstallAppPresenting: $_selectedInstallAppPresenting,
+						selectedAppDylibsPresenting: $_selectedAppDylibsPresenting,
+						onDelete: {
+							_selectedDetailAppID = nil
+							_showsDetailWhenCompact = false
+							Storage.shared.deleteApp(for: app)
+						}
+					)
+				}
+				.id(app.uuid)
 			} else {
 				_detailPlaceholder()
 			}
