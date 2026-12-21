@@ -110,7 +110,7 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
                     }
 				}
 			}
-			let destinationPath = _uniqueWorkDir.appendingPathComponent(entry.path)
+			let destinationPath = try _uniqueWorkDir.archiveDestination(for: entry.path)
 			switch entry.type {
 			case .directory:
 				try _fileManager.createDirectory(at: destinationPath, withIntermediateDirectories: true)

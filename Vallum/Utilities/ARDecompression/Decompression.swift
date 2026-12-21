@@ -36,7 +36,7 @@ func extractTar(_ tarData: Data, into directory: URL) throws -> URL {
 	try fileManager.createDirectory(at: extractionDirectory, withIntermediateDirectories: true)
 	
 	for entry in tarContainer {
-		let entryPath = extractionDirectory.appendingPathComponent(entry.info.name)
+		let entryPath = try extractionDirectory.archiveDestination(for: entry.info.name)
 		
 		if entry.info.type == .directory {
 			try fileManager.createDirectory(at: entryPath, withIntermediateDirectories: true)

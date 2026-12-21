@@ -159,7 +159,7 @@ class ExtractionService {
             let progress = Double(index) / Double(totalEntries)
             progressCallback?(progress)
             
-            let destinationPath = destinationURL.appendingPathComponent(entry.path)
+            let destinationPath = try destinationURL.archiveDestination(for: entry.path)
             switch entry.type {
             case .directory:
                 try FileManager.default.createDirectory(at: destinationPath, withIntermediateDirectories: true)
@@ -220,7 +220,7 @@ class ExtractionService {
     private static func extractTarEntries(_ entries: [TarEntry], to destinationURL: URL) throws {
         for entry in entries {
             let entryPath = entry.info.name
-            let fullPath = destinationURL.appendingPathComponent(entryPath)
+            let fullPath = try destinationURL.archiveDestination(for: entryPath)
             
             if entry.info.type == .directory {
                 try FileManager.default.createDirectory(at: fullPath, withIntermediateDirectories: true)
