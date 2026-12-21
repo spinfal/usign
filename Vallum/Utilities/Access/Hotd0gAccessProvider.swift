@@ -84,7 +84,8 @@ final class Hotd0gAccessProvider: FileAccessProvider {
 		if wq_hotdog_service_refused() {
 			return .failed(reason: .localized("The Siri service hotd0g uses stopped answering. Restart your device and try again."))
 		}
-		if wq_hotdog_identity_problem() != nil {
+		// The header leaves this unannotated, so "no problem" arrives as an empty string
+		if !wq_hotdog_identity_problem().isEmpty {
 			return .failed(reason: .localized("The Siri service hotd0g uses does not recognise Vallum's signature. Use tokens from blobswap instead."))
 		}
 		if !wq_hotdog_plain_bookmark_available() && !wq_hotdog_has_carrier() {

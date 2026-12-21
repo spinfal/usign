@@ -86,7 +86,8 @@ struct InstalledAppsSetupView: View {
 			let state = await provider.prepare()
 			_needsCarrier = provider.needsCarrierFolder
 			var lines = ["state: \(state)", "status: \(wq_hotdog_status())"]
-			if let identity = wq_hotdog_identity_problem() {
+			let identity = wq_hotdog_identity_problem()
+			if !identity.isEmpty {
 				lines.append("identity: \(identity)")
 			}
 			let root = Hotd0gAccessProvider.dataRoot
