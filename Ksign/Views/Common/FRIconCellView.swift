@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Nuke
 import NukeUI
 import NimbleViews
 
@@ -39,6 +40,9 @@ struct FRIconCellView: View {
 						standardIcon
 					}
 				}
+				// Resize to the 56pt display size so the memory cache holds small images
+				.processors([.resize(width: 56)])
+				.pipeline(.storingOriginalData)
 			} else {
 				standardIcon
 			}
@@ -60,4 +64,16 @@ struct FRIconCellView: View {
 		Image("App_Unknown")
 			.appIconStyle()
 	}
+}
+
+// MARK: - Pipeline for resized images
+extension ImagePipeline {
+	/// Shares the caches and loader of the shared pipeline but keeps the original data on disk.
+	/// Unprocessed requests for the same URL, such as the detail icon or the screenshot preview,
+	/// then still load from disk instead of downloading again.
+	static let storingOriginalData: ImagePipeline = {
+		var configuration = ImagePipeline.shared.configuration
+		configuration.dataCachePolicy = .storeOriginalData
+		return ImagePipeline(configuration: configuration)
+	}()
 }

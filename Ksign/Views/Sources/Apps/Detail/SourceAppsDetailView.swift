@@ -13,15 +13,8 @@ import NukeUI
 
 // MARK: - SourceAppsDetailView
 struct SourceAppsDetailView: View {
-	@ObservedObject var downloadManager = DownloadManager.shared
-	@State private var _downloadProgress: Double = 0
-	@State var cancellable: AnyCancellable? // Combine
 	@State private var _isScreenshotPreviewPresented: Bool = false
 	@State private var _selectedScreenshotIndex: Int = 0
-	
-	var currentDownload: Download? {
-		downloadManager.getDownload(by: app.currentUniqueId)
-	}
 	
 	var source: ASRepository
 	var app: ASRepository.App
@@ -299,6 +292,11 @@ extension SourceAppsDetailView {
 	
 	@ViewBuilder
 	private func _screenshots(screenshotURLs: [URL]) -> some View {
+		// The box uses the longer screen side so rotation never upscales
+		let decodeSize = CGSize(
+			width: max(UIScreen.main.bounds.width, UIScreen.main.bounds.height) - 32,
+			height: 400
+		)
 		ScrollView(.horizontal, showsIndicators: false) {
 			HStack(spacing: 12) {
 				ForEach(screenshotURLs.indices, id: \.self) { index in
@@ -323,6 +321,9 @@ extension SourceAppsDetailView {
 								}
 						}
 					}
+					// Resize to display size so the memory cache holds small images
+					.processors([.resize(size: decodeSize, contentMode: .aspectFit)])
+					.pipeline(.storingOriginalData)
 				}
 			}
 			.padding(.horizontal)

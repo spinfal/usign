@@ -12,7 +12,8 @@ import NimbleViews
 
 // MARK: - View
 struct SourcesView: View {
-	@StateObject var viewModel = SourcesViewModel.shared
+	// Not observed here since only SourceAppsView reads it
+	private let viewModel = SourcesViewModel.shared
 	@State private var _isAddingPresenting = false
 	@State private var _addingSourceLoading = false
 	@State private var _searchText = ""

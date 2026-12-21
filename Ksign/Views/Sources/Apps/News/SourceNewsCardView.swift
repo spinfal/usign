@@ -30,6 +30,8 @@ struct SourceNewsCardView: View {
 						placeholderView
 					}
 				}
+				.processors([.resize(size: CGSize(width: 250, height: 150), contentMode: .aspectFill)])
+				.pipeline(.storingOriginalData)
 			} else {
 				placeholderView
 			}

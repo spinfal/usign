@@ -13,7 +13,8 @@ import NukeUI
 struct ExtendedTabbarView: View {
 	@Environment(\.horizontalSizeClass) var horizontalSizeClass
 	@AppStorage("Feather.tabCustomization") var customization = TabViewCustomization()
-	@StateObject var viewModel = SourcesViewModel.shared
+	// Not observed here so source fetches do not re-render the root tab view
+	private let viewModel = SourcesViewModel.shared
 	
 	@State private var _isAddingPresenting = false
 	@State private var _selection: String = "tab.\(TabEnum.defaultTabs.first?.rawValue ?? TabEnum.library.rawValue)"

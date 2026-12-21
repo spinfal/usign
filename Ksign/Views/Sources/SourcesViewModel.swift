@@ -18,39 +18,54 @@ final class SourcesViewModel: ObservableObject {
 	
 	private let _dataService = NBFetchService()
 	
-	var isFinished = true
+	@Published var isFinished = true
 	@Published var sources: [AltSource: ASRepository] = [:]
-	
+
+	// The latest call that arrived during a fetch, run once that fetch ends
+	private var _pendingFetch: (sources: FetchedResults<AltSource>, refresh: Bool)?
+
+	@MainActor
 	func fetchSources(_ sources: FetchedResults<AltSource>, refresh: Bool = false, batchSize: Int = 4) async {
-		guard isFinished else { return }
-		
-		// check if sources to be fetched are the same as before, if yes, return
-		// also skip check if refresh is true
-		if !refresh, sources.allSatisfy({ self.sources[$0] != nil }) { return }
-		
 		// isfinished is used to prevent multiple fetches at the same time
-		isFinished = false
-		defer { isFinished = true }
-		
-		await MainActor.run {
-			self.sources = [:]
+		guard isFinished else {
+			let wantsRefresh = refresh || (_pendingFetch?.refresh ?? false)
+			_pendingFetch = (sources: sources, refresh: wantsRefresh)
+			return
 		}
 		
-		let sourcesArray = Array(sources)
+		let current = Array(sources)
 		
-		for startIndex in stride(from: 0, to: sourcesArray.count, by: batchSize) {
-			let endIndex = min(startIndex + batchSize, sourcesArray.count)
-			let batch = sourcesArray[startIndex..<endIndex]
+		// Drop repos whose source was deleted
+		let kept = self.sources.filter { current.contains($0.key) }
+		if kept.count != self.sources.count {
+			self.sources = kept
+		}
+		
+		// Without refresh only fetch sources that have no repo yet, which also retries failed ones
+		let targets = refresh ? current : current.filter { self.sources[$0] == nil }
+		if targets.isEmpty { return }
+		
+		isFinished = false
+		
+		// Read Core Data values here on the main actor so child tasks never touch managed objects
+		let requests = targets.map { (source: $0, url: $0.sourceURL) }
+		let dataService = _dataService
+		
+		for startIndex in stride(from: 0, to: requests.count, by: batchSize) {
+			let endIndex = min(startIndex + batchSize, requests.count)
+			let batch = requests[startIndex..<endIndex]
 			
 			let batchResults = await withTaskGroup(of: (AltSource, ASRepository?).self, returning: [AltSource: ASRepository].self) { group in
-				for source in batch {
+				for request in batch {
+					let source = request.source
+					let url = request.url
 					group.addTask {
-						guard let url = source.sourceURL else {
+						guard let url else {
 							return (source, nil)
 						}
 						
 						return await withCheckedContinuation { continuation in
-							self._dataService.fetch(from: url) { (result: RepositoryDataHandler) in
+							dataService.fetch(from: url) { (result: RepositoryDataHandler) in
 								switch result {
 								case .success(let repo):
 									continuation.resume(returning: (source, repo))
@@ -71,11 +86,22 @@ final class SourcesViewModel: ObservableObject {
 				return results
 			}
 			
-			await MainActor.run {
-				for (source, repo) in batchResults {
-					self.sources[source] = repo
+			for request in batch {
+				if let repo = batchResults[request.source] {
+					self.sources[request.source] = repo
+				} else if refresh {
+					// A repo that now fails disappears after a refresh, like before
+					self.sources[request.source] = nil
 				}
 			}
+		}
+		
+		// Set in the same main actor turn as the last sources write so views see both together
+		isFinished = true
+
+		if let pending = _pendingFetch {
+			_pendingFetch = nil
+			await fetchSources(pending.sources, refresh: pending.refresh, batchSize: batchSize)
 		}
 	}
 }

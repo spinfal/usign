@@ -64,7 +64,9 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
         let sortOptionChanged = context.coordinator.sortOption != sortOption
         let sortDirectionChanged = context.coordinator.sortAscending != sortAscending
         
-        context.coordinator.sources = sources
+        if sourcesChanged {
+            context.coordinator.sources = sources
+        }
         context.coordinator.searchText = searchText
         context.coordinator.sortOption = sortOption
         context.coordinator.sortAscending = sortAscending
@@ -87,7 +89,9 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
 
 // MARK: - Representable Extension: Coordinator
 extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITableViewDataSource, UITableViewDelegate {
-    var sources: [ASRepository]
+    var sources: [ASRepository] {
+        didSet { _cachedAllAppsWithSource = nil }
+    }
     var searchText: String
     var sortOption: SourceAppsView.SortOption
     var sortAscending: Bool
@@ -98,17 +102,29 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
     private var _sortedSectionTitles: [String] = []
     
     private var _cachedSortedApps: [(source: ASRepository, app: ASRepository.App)] = []
+    // Separate flag so an empty result set counts as computed and is not refiltered on every access
+    private var _isCacheValid = false
+    private var _cachedAllAppsWithSource: [(source: ASRepository, app: ASRepository.App)]?
     weak var uiTableView: UITableView?
     
+    private static let _asciiUppercase: ClosedRange<Unicode.Scalar> = "A"..."Z"
+    
+    // Flattened once per sources change instead of on every search keystroke
     private var _allAppsWithSource: [(source: ASRepository, app: ASRepository.App)] {
-        sources.flatMap { source in source.apps.map { (source: source, app: $0) } }
+        if let cached = _cachedAllAppsWithSource {
+            return cached
+        }
+        let all = sources.flatMap { source in source.apps.map { (source: source, app: $0) } }
+        _cachedAllAppsWithSource = all
+        return all
     }
     
     private var _sortedApps: [(source: ASRepository, app: ASRepository.App)] {
-        if !_cachedSortedApps.isEmpty {
+        if _isCacheValid {
             return _cachedSortedApps
         }
         _cachedSortedApps = _calculateSortedApps()
+        _isCacheValid = true
         return _cachedSortedApps
     }
     
@@ -178,7 +194,8 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
             }
             _groupedAppsByNameFirstLetter = Dictionary(grouping: sorted) {
                 let first = $0.app.name?.trimmingCharacters(in: .whitespacesAndNewlines).first?.uppercased() ?? "#"
-                return first.range(of: "[A-Z]", options: .regularExpression) != nil ? first : "#"
+                // Same result as matching the regex [A-Z] without compiling one per app
+                return first.unicodeScalars.contains { Coordinator._asciiUppercase.contains($0) } ? first : "#"
             }
             _sortedSectionTitles = _groupedAppsByNameFirstLetter.keys.sorted(by: {
                 if $0 == "#" { return false }
@@ -191,6 +208,7 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
     
     func invalidateCache() {
         _cachedSortedApps = _calculateSortedApps()
+        _isCacheValid = true
         if let tableView = uiTableView {
             UIView.transition(with: tableView, duration: 0.3, options: [.transitionCrossDissolve], animations: {
                 tableView.reloadData()
