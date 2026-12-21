@@ -40,47 +40,16 @@ extension URL {
 		while ancestor.path.count > base.path.count, !Self._exists(ancestor, fileManager) {
 			ancestor = ancestor.deletingLastPathComponent()
 		}
-		guard Self._isPath(ancestor.resolvingSymlinksInPath().path, inside: base.path) else {
+		// Walk it on disk, failing closed, rather than trusting resolvingSymlinksInPath,
+		// which returns its input unchanged when a link points at something missing
+		let ancestorRelative = String(ancestor.path.dropFirst(base.path.count))
+		guard ContainedPath.resolve(ancestorRelative, from: base.path, root: base.path) != nil else {
 			throw UnsafeArchiveEntryError(entryPath: entryPath)
 		}
 
 		return candidate
 	}
 
-	/// Throws when a symlink entry written at destination would point outside this folder.
-	/// Signing later reads and rewrites files through such links, so they must stay inside.
-	/// The destination's parent folder must already exist. The target is followed one
-	/// component at a time from where that folder really is, resolving symlinks on disk
-	/// after every step, so ".." always applies to the real location, never to path text.
-	func checkArchiveSymlink(at destination: URL, targetData: Data) throws {
-		let unsafe = UnsafeArchiveEntryError(entryPath: destination.lastPathComponent)
-		guard
-			let target = String(data: targetData, encoding: .utf8),
-			!target.isEmpty,
-			!target.contains("\0"),
-			!target.hasPrefix("/")
-		else {
-			throw unsafe
-		}
-		
-		let base = self.standardizedFileURL.resolvingSymlinksInPath()
-		var current = destination.deletingLastPathComponent().resolvingSymlinksInPath()
-		guard Self._isPath(current.path, inside: base.path) else { throw unsafe }
-		
-		for component in target.split(separator: "/", omittingEmptySubsequences: true) {
-			switch component {
-			case ".":
-				continue
-			case "..":
-				current = current.deletingLastPathComponent()
-			default:
-				current = current.appendingPathComponent(String(component))
-			}
-			current = current.resolvingSymlinksInPath()
-			guard Self._isPath(current.path, inside: base.path) else { throw unsafe }
-		}
-	}
-	
 	private static func _isPath(_ path: String, inside basePath: String) -> Bool {
 		let folder = basePath.hasSuffix("/") ? basePath : basePath + "/"
 		return path == basePath || path.hasPrefix(folder)

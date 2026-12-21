@@ -59,10 +59,11 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
 		try await withCheckedThrowingContinuation { continuation in
 			DispatchQueue.global(qos: .utility).async {
 				do {
-					if library == "ZIPFoundation" {
-						try self._ZIPFoundation(download: download)
-					} else {
+					// The Zip library has no containment check, so it only gets plain archives
+					if library != "ZIPFoundation", ZipSafety.isPlainArchive(self._ipa) {
 						try self._Zip(download: download)
+					} else {
+						try self._ZIPFoundation(download: download)
 					}
 					self.uniqueWorkDirPayload = self._uniqueWorkDir.appendingPathComponent("Payload")
 					continuation.resume()
@@ -96,12 +97,9 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
 	
 	private func _ZIPFoundation(download: Download?) throws {
 		let archive = try Archive(url: _ipa, accessMode: .read)
-		let entries = Array(archive)
-		let totalEntries = max(entries.count, 1)
 		var throttle = _ProgressThrottle()
 		
-		for (index, entry) in entries.enumerated() {
-			let progress = Double(index) / Double(totalEntries)
+		try archive.extractContained(into: _uniqueWorkDir, linkFolder: "Payload") { progress in
 			if let download = download, throttle.shouldSend(progress) {
 				DispatchQueue.main.async {
 					download.unpackageProgress = progress
@@ -109,24 +107,6 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
                         BackgroundTaskManager.shared.updateProgress(for: download.id, progress: download.overallProgress)
                     }
 				}
-			}
-			let destinationPath = try _uniqueWorkDir.archiveDestination(for: entry.path)
-			switch entry.type {
-			case .directory:
-				try _fileManager.createDirectory(at: destinationPath, withIntermediateDirectories: true)
-			case .symlink:
-				// The link target is the entry's data. The parent is created first so the
-				// target can be checked against the real folder before the link exists
-				let parent = destinationPath.deletingLastPathComponent()
-				try _fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
-				var linkTarget = Data()
-				_ = try archive.extract(entry, consumer: { linkTarget.append($0) })
-				try _uniqueWorkDir.checkArchiveSymlink(at: destinationPath, targetData: linkTarget)
-				try archive.extract(entry, to: destinationPath)
-			default:
-				let parent = destinationPath.deletingLastPathComponent()
-				try _fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
-				try archive.extract(entry, to: destinationPath)
 			}
 		}
 	}

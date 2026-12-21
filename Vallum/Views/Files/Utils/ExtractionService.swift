@@ -30,25 +30,61 @@ class ExtractionService {
             fileNameWithoutExtension = file.name
         }
         
-        let destinationURL = destinationDirectory.appendingPathComponent(fileNameWithoutExtension)
+        // Map the extractor's 0 to 1 onto 0.1 to 1, so the bar never moves backwards
+        let mappedProgress: ((Double) -> Void)? = progressCallback.map { callback in
+            { progress in callback(0.1 + progress * 0.9) }
+        }
         
         DispatchQueue.global(qos: .userInitiated).async {
+            var createdDestination: URL?
             do {
-                try FileManager.default.createDirectory(at: destinationURL, withIntermediateDirectories: true, attributes: nil)
+                // Always extract into a folder that did not exist yet ("Name", "Name 2", ...).
+                // Creating it without intermediates fails if it exists, so the pick is atomic.
+                var copyNumber = 1
+                while createdDestination == nil {
+                    let name = copyNumber == 1 ? fileNameWithoutExtension : "\(fileNameWithoutExtension) \(copyNumber)"
+                    let candidate = destinationDirectory.appendingPathComponent(name)
+                    do {
+                        try FileManager.default.createDirectory(at: candidate, withIntermediateDirectories: false, attributes: nil)
+                        createdDestination = candidate
+                    } catch CocoaError.fileWriteFileExists {
+                        copyNumber += 1
+                    }
+                }
+                guard let finalDestination = createdDestination else { return }
                 
                 progressCallback?(0.1)
                 
                 if file.isZipArchive {
-                    try extractZipArchive(file.url, to: destinationURL, progressCallback: progressCallback)
+                    try extractZipArchive(file.url, to: finalDestination, progressCallback: mappedProgress)
                 } else if file.isDebArchive {
-                    try extractDebArchive(file.url, to: destinationURL, progressCallback: progressCallback)
+                    try extractDebArchive(file.url, to: finalDestination, progressCallback: mappedProgress)
                 }
                 
                 progressCallback?(1.0)
                 completionCallback(.success(()))
                 
             } catch {
+                // Leave nothing half extracted behind. The Zip library can mark folders
+                // read only, so make them writable first or the removal would fail.
+                if let createdDestination {
+                    makeFoldersWritable(createdDestination)
+                    try? FileManager.default.removeItem(at: createdDestination)
+                }
                 completionCallback(.failure(error))
+            }
+        }
+    }
+    
+    /// Gives every real folder under url owner write access, without following links
+    private static func makeFoldersWritable(_ url: URL) {
+        let fileManager = FileManager.default
+        try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+        guard let enumerator = fileManager.enumerator(atPath: url.path) else { return }
+        while let relative = enumerator.nextObject() as? String {
+            if (enumerator.fileAttributes?[.type] as? FileAttributeType) == .typeDirectory {
+                let path = (url.path as NSString).appendingPathComponent(relative)
+                try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path)
             }
         }
     }
@@ -115,12 +151,11 @@ class ExtractionService {
         to destinationURL: URL,
         progressCallback: ((Double) -> Void)?
     ) throws {
-        let library = _selectedExtractionLibrary()
-        switch library {
-        case "ZIPFoundation":
-            try _ZIPFoundation(fileURL, to: destinationURL, progressCallback: progressCallback)
-        default:
+        // The Zip library has no containment check, so it only gets plain archives
+        if _selectedExtractionLibrary() != "ZIPFoundation", ZipSafety.isPlainArchive(fileURL) {
             try _Zip(fileURL, to: destinationURL, progressCallback: progressCallback)
+        } else {
+            try _ZIPFoundation(fileURL, to: destinationURL, progressCallback: progressCallback)
         }
     }
     
@@ -152,31 +187,8 @@ class ExtractionService {
         progressCallback: ((Double) -> Void)?
     ) throws {
         let archive = try Archive(url: fileURL, accessMode: .read)
-        let entries = Array(archive)
-        let totalEntries = max(entries.count, 1)
-        
-        for (index, entry) in entries.enumerated() {
-            let progress = Double(index) / Double(totalEntries)
+        try archive.extractContained(into: destinationURL) { progress in
             progressCallback?(progress)
-            
-            let destinationPath = try destinationURL.archiveDestination(for: entry.path)
-            switch entry.type {
-            case .directory:
-                try FileManager.default.createDirectory(at: destinationPath, withIntermediateDirectories: true)
-            case .symlink:
-                // The link target is the entry's data. The parent is created first so the
-                // target can be checked against the real folder before the link exists
-                let parent = destinationPath.deletingLastPathComponent()
-                try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-                var linkTarget = Data()
-                _ = try archive.extract(entry, consumer: { linkTarget.append($0) })
-                try destinationURL.checkArchiveSymlink(at: destinationPath, targetData: linkTarget)
-                try archive.extract(entry, to: destinationPath)
-            default:
-                let parent = destinationPath.deletingLastPathComponent()
-                try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-                try archive.extract(entry, to: destinationPath)
-            }
         }
     }
     
