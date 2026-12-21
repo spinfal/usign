@@ -3,3 +3,5 @@
 //
 #include "MachOUtils.h"
 #import "WQHotdog.h"
+#import "WQLaunchServices.h"
+#import "VLAppIcon.h"

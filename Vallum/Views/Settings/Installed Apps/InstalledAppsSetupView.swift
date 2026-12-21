@@ -14,6 +14,7 @@ struct InstalledAppsSetupView: View {
 	@State private var _pasted = ""
 	@State private var _isPickingCarrier = false
 	@State private var _carrierError: String?
+	@AppStorage("Vallum.installedApps.appStoreIcons") private var _appStoreIcons = false
 
 	var body: some View {
 		NBList(.localized("Installed Apps")) {
@@ -25,6 +26,15 @@ struct InstalledAppsSetupView: View {
 
 			_tokensSection()
 			_hotd0gSection()
+			
+			NBSection(.localized("Icons")) {
+				Toggle(.localized("Find Missing Icons on the App Store"), isOn: $_appStoreIcons)
+			} footer: {
+				Text(.localized("When iOS has no icon for an app, Vallum can look it up on the App Store. That sends the app's bundle ID to Apple, so it is off by default."))
+			}
+		}
+		.onChange(of: _appStoreIcons) { _ in
+			AppIconProvider.forgetMisses()
 		}
 		.sheet(isPresented: $_isPickingCarrier) {
 			CarrierFolderPicker { url in
