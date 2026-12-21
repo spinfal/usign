@@ -61,7 +61,7 @@ struct ImageRow: View {
         let pixelSize = 32 * displayScale
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let key = _ImageRowThumbnailCache.key(for: url)
+            let key = _ImageRowThumbnailCache.key(for: url, pixelSize: pixelSize)
 
             // Already showing the current contents of this file
             if currentKey == key {
@@ -106,10 +106,15 @@ private enum _ImageRowThumbnailCache {
         return cache
     }()
 
-    // Modification date is part of the key because files can be rewritten in place
-    static func key(for url: URL) -> String {
-        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        return "\(url.path)|\(modified?.timeIntervalSince1970 ?? 0)"
+    // Fresh stat each time since URL resource values can be cached.
+    // Size and file id catch a file deleted and extracted again with the same date.
+    // Pixel size keeps thumbnails made for another display scale from being reused.
+    static func key(for url: URL, pixelSize: CGFloat) -> String {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let modified = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let size = (attrs?[.size] as? NSNumber)?.int64Value ?? -1
+        let fileID = (attrs?[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
+        return "\(url.path)|\(modified)|\(size)|\(fileID)|\(Int(pixelSize))"
     }
 
     // Downsamples so the shorter side covers the square thumbnail at the given pixel size

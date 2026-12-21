@@ -146,13 +146,14 @@ struct SourceAppsView: View {
             }
         }
         .onAppear {
-            if !hasLoadedOnce, viewModel.isFinished {
+            // Show repos that are already loaded, even while a queued fetch is running
+            if !hasLoadedOnce, viewModel.isFinished || object.contains(where: { viewModel.sources[$0] != nil }) {
                 _load()
                 hasLoadedOnce = true
             }
             _sortOption = SortOption(rawValue: _sortOptionRawValue) ?? .default
         }
-        .onChange(of: viewModel.isFinished) { _ in
+        .onChange(of: viewModel.loadGeneration) { _ in
             _load()
         }
         .onChange(of: _sortOption) { newValue in

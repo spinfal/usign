@@ -20,6 +20,8 @@ final class SourcesViewModel: ObservableObject {
 	
 	@Published var isFinished = true
 	@Published var sources: [AltSource: ASRepository] = [:]
+	// Bumped when a fetch ends, even if a queued fetch starts in the same turn
+	@Published private(set) var loadGeneration = 0
 
 	// The latest call that arrived during a fetch, run once that fetch ends
 	private var _pendingFetch: (sources: FetchedResults<AltSource>, refresh: Bool)?
@@ -39,6 +41,8 @@ final class SourcesViewModel: ObservableObject {
 		let kept = self.sources.filter { current.contains($0.key) }
 		if kept.count != self.sources.count {
 			self.sources = kept
+			// Lists drop a deleted source's apps now, not when the next fetch ends
+			loadGeneration += 1
 		}
 		
 		// Without refresh only fetch sources that have no repo yet, which also retries failed ones
@@ -98,6 +102,7 @@ final class SourcesViewModel: ObservableObject {
 		
 		// Set in the same main actor turn as the last sources write so views see both together
 		isFinished = true
+		loadGeneration += 1
 
 		if let pending = _pendingFetch {
 			_pendingFetch = nil

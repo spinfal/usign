@@ -40,6 +40,8 @@ struct BulkSigningView: View {
 	@State private var _editingConfigId: String?
 	// Latest icon decode per row, so a slow earlier decode cannot overwrite a newer choice
 	@State private var _iconRequest: [String: UUID] = [:]
+	// Running icon decodes per row, so Start can wait for them before it reads the configs
+	@State private var _iconTasks: [String: Task<Void, Never>] = [:]
 
 	@Environment(\.dismiss) private var dismiss
 	var apps: [AppInfoPresentable]
@@ -109,7 +111,7 @@ struct BulkSigningView: View {
 						guard let id = _editingConfigId, _configs.contains(where: { $0.id == id }) else { return }
 						let token = UUID()
 						_iconRequest[id] = token
-						Task { @MainActor in
+						_iconTasks[id] = Task { @MainActor in
 							let image = await _bulkSigningSquareIcon(fromFile: selectedFileURL)
 							guard _iconRequest[id] == token,
 								  let index = _configs.firstIndex(where: { $0.id == id }) else { return }
@@ -127,13 +129,16 @@ struct BulkSigningView: View {
 				if let id {
 					_iconRequest[id] = token
 				}
-				Task { @MainActor in
+				let task = Task { @MainActor in
 					if let data = try? await newValue.loadTransferable(type: Data.self),
 					   let image = await _bulkSigningSquareIcon(fromData: data) {
 						if let id, _iconRequest[id] == token, let index = _configs.firstIndex(where: { $0.id == id }) {
 							_configs[index].icon = image
 						}
 					}
+				}
+				if let id {
+					_iconTasks[id] = task
 				}
 			}
 			.disabled(_isSigning)
@@ -273,10 +278,14 @@ extension BulkSigningView {
 		_isSigning = true
 
 		
-		let configs = _configs
 		let certificate = _selectedCert()
 		// One app at a time. Signing them all at once ran several zsign jobs in parallel (upstream issue #156)
 		Task { @MainActor in
+			// Let custom icons still decoding land before the configs are read
+			for task in _iconTasks.values {
+				await task.value
+			}
+			let configs = _configs
 			for config in configs {
 				let error: Error? = await withCheckedContinuation { continuation in
 					FR.signPackageFile(

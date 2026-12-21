@@ -29,23 +29,7 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
             tableView.allowsSelection = false
         }
         
-        if
-            let firstSource = sources.first,
-            sources.count == 1,
-            let news = firstSource.news,
-            !news.isEmpty
-        {
-            let header = UIHostingController(rootView: SourceNewsView(news: news))
-            header.view.translatesAutoresizingMaskIntoConstraints = true
-            header.view.backgroundColor = .clear
-            let fixedHeight: CGFloat = 161
-            let width = tableView.bounds.width
-            header.view.frame = CGRect(origin: .zero, size: CGSize(width: width, height: fixedHeight))
-
-            DispatchQueue.main.async {
-                tableView.tableHeaderView = header.view
-            }
-        }
+        context.coordinator.applyHeader(to: tableView, sources: sources)
         
         tableView.alpha = 0
         
@@ -66,6 +50,7 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
         
         if sourcesChanged {
             context.coordinator.sources = sources
+            context.coordinator.applyHeader(to: tableView, sources: sources)
         }
         context.coordinator.searchText = searchText
         context.coordinator.sortOption = sortOption
@@ -205,6 +190,37 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
             return sorted
         }
     }
+    
+    // Shows the news header only for a single source that has news
+    func applyHeader(to tableView: UITableView, sources: [ASRepository]) {
+        var shownNews: [ASRepository.News]?
+        if sources.count == 1, let news = sources[0].news, !news.isEmpty {
+            shownNews = news
+        }
+        // Rebuild only when the news itself changed, so other repo updates do not flicker it
+        guard shownNews != _headerNews else { return }
+        _headerNews = shownNews
+        
+        let headerView: UIView?
+        if let news = shownNews {
+            let header = UIHostingController(rootView: SourceNewsView(news: news))
+            header.view.translatesAutoresizingMaskIntoConstraints = true
+            header.view.backgroundColor = .clear
+            let fixedHeight: CGFloat = 161
+            let width = tableView.bounds.width
+            header.view.frame = CGRect(origin: .zero, size: CGSize(width: width, height: fixedHeight))
+            headerView = header.view
+        } else {
+            headerView = nil
+        }
+        
+        // Async in both cases so updates keep their order on the main queue
+        DispatchQueue.main.async {
+            tableView.tableHeaderView = headerView
+        }
+    }
+    
+    private var _headerNews: [ASRepository.News]?
     
     func invalidateCache() {
         _cachedSortedApps = _calculateSortedApps()
