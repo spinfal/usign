@@ -25,7 +25,8 @@ struct LibraryView: View {
 
 	@State private var _alertDownloadString: String = "" // for _isDownloadingPresenting
 	@State private var _searchText = ""
-	@State private var _selectedTab: Int = 0 // 0 for Downloaded, 1 for Signed
+	@State private var _selectedTab: Int = 0 // 0 for Downloaded, 1 for Signed, 2 for Installed
+	@AppStorage(InstalledAppsFilter.storageKey) private var _installedFilterRawValue = InstalledAppsFilter.user.rawValue
 	
 	// MARK: Detail (wide screens)
 	@State private var _selectedDetailAppID: String?
@@ -82,58 +83,64 @@ struct LibraryView: View {
 				Picker("", selection: $_selectedTab) {
 					Text(.localized("Downloaded Apps")).tag(0)
 					Text(.localized("Signed Apps")).tag(1)
+					Text(.localized("Installed")).tag(2)
 				}
 				.pickerStyle(SegmentedPickerStyle())
 				.padding(.horizontal)
 				.padding(.vertical, 8)
 				
-				List {
-					if _selectedTab == 0 {
-						NBSection(
-							.localized("Downloaded Apps"),
-							secondary: importedApps.count.description
-						) {
-							ForEach(importedApps, id: \.uuid) { app in
-								LibraryCellView(
-									app: app,
-									selectedInfoAppPresenting: $_selectedInfoAppPresenting,
-									selectedSigningAppPresenting: $_selectedSigningAppPresenting,
-									selectedInstallAppPresenting: $_selectedInstallAppPresenting,
-									selectedAppDylibsPresenting: $_selectedAppDylibsPresenting,
-									selectedApps: $_selectedApps,
-									selectedDetailAppID: $_selectedDetailAppID,
-									usesDetailColumn: _horizontalSizeClass == .regular
-								)
-								.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
+				if _selectedTab == 2 {
+					InstalledAppsSection(searchText: _searchText)
+				} else {
+					List {
+						if _selectedTab == 0 {
+							NBSection(
+								.localized("Downloaded Apps"),
+								secondary: importedApps.count.description
+							) {
+								ForEach(importedApps, id: \.uuid) { app in
+									LibraryCellView(
+										app: app,
+										selectedInfoAppPresenting: $_selectedInfoAppPresenting,
+										selectedSigningAppPresenting: $_selectedSigningAppPresenting,
+										selectedInstallAppPresenting: $_selectedInstallAppPresenting,
+										selectedAppDylibsPresenting: $_selectedAppDylibsPresenting,
+										selectedApps: $_selectedApps,
+										selectedDetailAppID: $_selectedDetailAppID,
+										usesDetailColumn: _horizontalSizeClass == .regular
+									)
+									.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
+								}
 							}
-						}
-					} else {
-						NBSection(
-							.localized("Signed Apps"),
-							secondary: signedApps.count.description
-						) {
-							ForEach(signedApps, id: \.uuid) { app in
-								LibraryCellView(
-									app: app,
-									selectedInfoAppPresenting: $_selectedInfoAppPresenting,
-									selectedSigningAppPresenting: $_selectedSigningAppPresenting,
-									selectedInstallAppPresenting: $_selectedInstallAppPresenting,
-									selectedAppDylibsPresenting: $_selectedAppDylibsPresenting,
-									selectedApps: $_selectedApps,
-									selectedDetailAppID: $_selectedDetailAppID,
-									usesDetailColumn: _horizontalSizeClass == .regular
-								)
-								.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
+						} else {
+							NBSection(
+								.localized("Signed Apps"),
+								secondary: signedApps.count.description
+							) {
+								ForEach(signedApps, id: \.uuid) { app in
+									LibraryCellView(
+										app: app,
+										selectedInfoAppPresenting: $_selectedInfoAppPresenting,
+										selectedSigningAppPresenting: $_selectedSigningAppPresenting,
+										selectedInstallAppPresenting: $_selectedInstallAppPresenting,
+										selectedAppDylibsPresenting: $_selectedAppDylibsPresenting,
+										selectedApps: $_selectedApps,
+										selectedDetailAppID: $_selectedDetailAppID,
+										usesDetailColumn: _horizontalSizeClass == .regular
+									)
+									.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
+								}
 							}
 						}
 					}
+					.listStyle(.plain)
 				}
-				.listStyle(.plain)
 			}
 			.navigationTitle(.localized("Library"))
 			.searchable(text: $_searchText, placement: .platform())
             .overlay {
                 if
+                    _selectedTab != 2,
                     signedApps.isEmpty,
                     importedApps.isEmpty
                 {
@@ -153,10 +160,24 @@ struct LibraryView: View {
                 }
             }
 			.toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    EditButton()
+                if _selectedTab != 2 {
+                    ToolbarItem(placement: .topBarLeading) {
+                        EditButton()
+                    }
                 }
-                if _isEditMode.isEditing {
+                if _selectedTab == 2 {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Picker(.localized("Show"), selection: $_installedFilterRawValue) {
+                                ForEach(InstalledAppsFilter.allCases, id: \.self) { filter in
+                                    Text(filter.title).tag(filter.rawValue)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "line.3.horizontal.decrease")
+                        }
+                    }
+                } else if _isEditMode.isEditing {
 					ToolbarItemGroup(placement: .topBarTrailing) {
                         if _selectedTab == 0 {
                             Button {
@@ -281,6 +302,9 @@ struct LibraryView: View {
 				}
 			}
         .onChange(of: _selectedTab) { _ in
+            if _selectedTab == 2 {
+                _isEditMode = .inactive
+            }
             _clearDetailSelectionIfMissing(in: _selectedTab == 0 ? _filteredImportedApps.map(\.uuid) : _filteredSignedApps.map(\.uuid))
         }
         .onChange(of: _importedApps.count) { _ in
