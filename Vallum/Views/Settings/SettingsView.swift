@@ -147,7 +147,7 @@ extension SettingsView {
 	@ViewBuilder
 	private func _destination(for page: SettingsPage?) -> some View {
 		switch page {
-		case .about: AboutNyaView()
+		case .about: AboutView()
 		case .appIcon: AppIconView()
 		case .appearance: AppearanceView()
 		case .certificates: CertificatesView()

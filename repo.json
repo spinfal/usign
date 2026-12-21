@@ -18,7 +18,7 @@
             "category": "utilities",
             "versions": [
                 {
-                    "version": "1.6.1",
+                    "version": "1.0.0",
                     "buildVersion": "1",
                     "date": "2026-12-20T00:00:00+00:00",
                     "localizedDescription": "Beta build of Vallum, built from the latest commit on main.",
@@ -28,7 +28,7 @@
                 }
             ],
             "appPermissions": {},
-            "version": "1.6.1",
+            "version": "1.0.0",
             "versionDate": "2026-12-20T00:00:00+00:00",
             "size": 14000000,
             "downloadURL": "https://github.com/spinfal/vallum/releases/download/beta/Vallum.ipa"
