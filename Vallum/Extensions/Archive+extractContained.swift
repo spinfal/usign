@@ -28,7 +28,7 @@ extension Archive {
 	func extractContained(into folder: URL, linkFolder: String? = nil, progress: (Double) -> Void) throws {
 		let fileManager = FileManager.default
 		let entries = Array(self)
-		let total = Double(max(entries.count, 1))
+		let total = Double(Swift.max(entries.count, 1))
 		var symlinks: [Entry] = []
 		var writtenFiles = Set<String>()
 
