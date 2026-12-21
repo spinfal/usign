@@ -20,13 +20,15 @@ struct BulkInstallProgressView: View {
     @State private var _isWebviewPresenting = false
     @State private var progressTask: Task<Void, Never>?
     @State private var _manifestTimeout: Task<Void, Never>?
+    // Set once archive() returns, so a running zip is never deleted
+    @State private var _workDir: URL?
     
     init(app: AppInfoPresentable) {
         self.app = app
         let method = UserDefaults.standard.integer(forKey: "Feather.installationMethod")
         let viewModel = InstallerStatusViewModel(isIdevice: method == 1)
         self._viewModel = StateObject(wrappedValue: viewModel)
-        self._installer = StateObject(wrappedValue: try! ServerInstaller(app: app, viewModel: viewModel))
+        self._installer = StateObject(wrappedValue: ServerInstaller(app: app, viewModel: viewModel))
     }
     
     var body: some View {
@@ -71,6 +73,12 @@ struct BulkInstallProgressView: View {
                 break
             }
             
+            // A grid cell can disappear while its server is still serving, so this waits for a final status
+            if let dir = _workDir, _canRemoveWorkDir(for: newStatus) {
+                _workDir = nil
+                InstallWorkDirCleaner.remove(dir)
+            }
+            
             if case .broken = newStatus {
                 _isWebviewPresenting = false
             }
@@ -87,6 +95,18 @@ struct BulkInstallProgressView: View {
         }
     }
     
+    // A broken install with a live server keeps its folder, since iOS can still ask for the payload late
+    private func _canRemoveWorkDir(for status: InstallerStatusViewModel.InstallerStatus) -> Bool {
+        switch status {
+        case .completed:
+            return true
+        case .broken:
+            return !installer.isRunning
+        default:
+            return false
+        }
+    }
+    
     private func _install() {
         Task.detached {
             do {
@@ -94,6 +114,10 @@ struct BulkInstallProgressView: View {
                 try await handler.move()
                 
                 let packageUrl = try await handler.archive()
+                let workDir = await handler.workDir
+                await MainActor.run {
+                    _workDir = workDir
+                }
                 
                 if await _installationMethod == 0 {
                     // Fully Local needs its hostname to resolve to this device
@@ -105,9 +129,15 @@ struct BulkInstallProgressView: View {
                             return
                         }
                     }
-                    await MainActor.run {
-                        installer.packageUrl = packageUrl
-                        viewModel.status = .ready
+                    do {
+                        try await MainActor.run {
+                            try installer.start()
+                            installer.packageUrl = packageUrl
+                            viewModel.status = .ready
+                        }
+                    } catch {
+                        await MainActor.run { viewModel.status = .broken(error) }
+                        return
                     }
                     
                     if case .installing = await viewModel.status {
@@ -137,42 +167,6 @@ struct BulkInstallProgressView: View {
         bundleID: String,
         viewModel: InstallerStatusViewModel
     ) -> Task<Void, Never> {
-
-        Task.detached(priority: .background) {
-            var hasStarted = false
-
-            while !Task.isCancelled {
-                let rawProgress = await UIApplication.installProgress(for: bundleID) ?? 0.0
-
-                if rawProgress > 0 {
-                    hasStarted = true
-                }
-
-                let progress = await hasStarted
-                    ? _normalizeInstallProgress(rawProgress)
-                    : 0.0
-
-                Logger.misc.info("Install progress for \(bundleID): \(progress) - \(rawProgress) - \(viewModel.installProgress)")
-
-                await MainActor.run {
-                    viewModel.installProgress = progress
-                }
-
-                if hasStarted && rawProgress == 0 {
-                    await MainActor.run {
-                        viewModel.installProgress = 1.0
-                        viewModel.status = .completed(.success(()))
-                        print(viewModel.installProgress)
-                    }
-                    break
-                }
-
-                try? await Task.sleep(nanoseconds: 1_000_000) // 1 ms
-            }
-        }
-    }
-
-    private func _normalizeInstallProgress(_ rawProgress: Double) -> Double {
-        min(1.0, max(0.0, (rawProgress - 0.6) / 0.3))
+        InstallProgressPoller.start(bundleID: bundleID, viewModel: viewModel)
     }
 }

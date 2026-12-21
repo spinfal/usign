@@ -18,29 +18,44 @@ import IDeviceSwift
 class ServerInstaller: Identifiable, ObservableObject {
 	let id = UUID()
 	let port = Int.random(in: 4000...8000)
-	private var _needsShutdown = false
 	
 	var packageUrl: URL?
 	var app: AppInfoPresentable
 	@ObservedObject var viewModel: InstallerStatusViewModel
-	private let _server: Application
+	/// Built in start(), so the idevice and share paths never pay for a server they do not use
+	private var _server: Application?
+	
+	/// True once start() has succeeded, until the installer goes away
+	var isRunning: Bool {
+		_server != nil
+	}
 
-	init(app: AppInfoPresentable, viewModel: InstallerStatusViewModel) throws {
+	init(app: AppInfoPresentable, viewModel: InstallerStatusViewModel) {
 		self.app = app
 		self.viewModel = viewModel
-		self._server = try Self.setupApp(port: port)
-		
-		try _configureRoutes()
-		try _server.server.start()
-		_needsShutdown = true
 	}
 	
 	deinit {
 		_shutdownServer()
 	}
+	
+	/// Builds the server and starts listening. Call it before the status moves to ready.
+	func start() throws {
+		guard _server == nil else { return }
 		
-	private func _configureRoutes() throws {
-		_server.get("*") { [weak self] req in
+		let server = try Self.setupApp(port: port)
+		do {
+			try _configureRoutes(on: server)
+			try server.server.start()
+		} catch {
+			server.shutdown()
+			throw error
+		}
+		_server = server
+	}
+		
+	private func _configureRoutes(on server: Application) throws {
+		server.get("*") { [weak self] req in
 			guard let self else { return Response(status: .badGateway) }
 			switch req.url.path {
 			case plistEndpoint.path:
@@ -84,11 +99,11 @@ class ServerInstaller: Identifiable, ObservableObject {
 	}
 	
 	private func _shutdownServer() {
-		guard _needsShutdown else { return }
+		guard let server = _server else { return }
 		
-		_needsShutdown = false
-		_server.server.shutdown()
-		_server.shutdown()
+		_server = nil
+		server.server.shutdown()
+		server.shutdown()
 	}
 	
     private func _updateStatus(_ newStatus: InstallerStatusViewModel.InstallerStatus) {

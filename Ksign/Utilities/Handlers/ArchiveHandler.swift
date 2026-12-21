@@ -19,12 +19,13 @@ final class ArchiveHandler: NSObject {
 	private var _payloadUrl: URL?
 	
 	private var _app: AppInfoPresentable
-	private let _uniqueWorkDir: URL
+	/// Holds the Payload copy and Archive.ipa for this install
+	let workDir: URL
 	
 	init(app: AppInfoPresentable, viewModel: InstallerStatusViewModel) {
 		self.viewModel = viewModel
 		self._app = app
-		self._uniqueWorkDir = _fileManager.temporaryDirectory
+		self.workDir = _fileManager.temporaryDirectory
 			.appendingPathComponent("FeatherInstall_\(_uuid)", isDirectory: true)
 		
 		super.init()
@@ -35,7 +36,7 @@ final class ArchiveHandler: NSObject {
 			throw SigningFileHandlerError.appNotFound
 		}
 		
-		let payloadUrl = _uniqueWorkDir.appendingPathComponent("Payload")
+		let payloadUrl = workDir.appendingPathComponent("Payload")
 		let movedAppURL = payloadUrl.appendingPathComponent(appUrl.lastPathComponent)
 
 		try _fileManager.createDirectoryIfNeeded(at: payloadUrl)
@@ -50,8 +51,12 @@ final class ArchiveHandler: NSObject {
 				throw SigningFileHandlerError.appNotFound
 			}
 			
-			let zipUrl = self._uniqueWorkDir.appendingPathComponent("Archive.zip")
-			let ipaUrl = self._uniqueWorkDir.appendingPathComponent("Archive.ipa")
+			let viewModel = await self.viewModel
+			let zipUrl = self.workDir.appendingPathComponent("Archive.zip")
+			let ipaUrl = self.workDir.appendingPathComponent("Archive.ipa")
+			
+			// Zip reports once per file, so only 1% steps are sent to the main thread
+			let throttle = _ZipProgressThrottle()
 			
 			try await Zip.zipFiles(
 				paths: [payloadUrl],
@@ -59,13 +64,26 @@ final class ArchiveHandler: NSObject {
 				password: nil,
 				compression: ZipCompression.allCases[ArchiveHandler.getCompressionLevel()],
 				progress: { progress in
+					throttle.lastSeen = progress
+					guard progress >= 1 || progress - throttle.lastSent >= 0.01 else { return }
+					throttle.lastSent = progress
 					
-					Task { @MainActor in
-						self.viewModel.packageProgress = progress
+					DispatchQueue.main.async {
+						viewModel.packageProgress = progress
 					}
 				})
 			
+			// The last value Zip reported always reaches the view
+			let lastSeen = throttle.lastSeen
+			if lastSeen != throttle.lastSent {
+				DispatchQueue.main.async {
+					viewModel.packageProgress = lastSeen
+				}
+			}
+			
 			try FileManager.default.moveItem(at: zipUrl, to: ipaUrl)
+			// Payload was only zip input, so it goes in the background
+			InstallWorkDirCleaner.remove(payloadUrl)
 			return ipaUrl
 		}.value
 	}
@@ -90,5 +108,22 @@ final class ArchiveHandler: NSObject {
 	
 	static func getCompressionLevel() -> Int {
 		UserDefaults.standard.integer(forKey: "Feather.compressionLevel")
+	}
+}
+
+/// Zip calls its progress closure serially on one thread, so plain stored values are enough.
+private final class _ZipProgressThrottle {
+	var lastSent = -1.0
+	var lastSeen = -1.0
+}
+
+/// Deletes install work folders on one serial background queue, so removals never overlap.
+enum InstallWorkDirCleaner {
+	private static let _queue = DispatchQueue(label: "usign.installWorkDirCleanup", qos: .utility)
+	
+	static func remove(_ url: URL) {
+		_queue.async {
+			try? FileManager.default.removeItem(at: url)
+		}
 	}
 }

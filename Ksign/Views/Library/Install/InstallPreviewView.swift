@@ -23,6 +23,9 @@ struct InstallPreviewView: View {
 	@State private var _isWebviewPresenting = false
     @State private var progressTask: Task<Void, Never>?
 	@State private var _manifestTimeout: Task<Void, Never>?
+	// Set once archive() returns, so a running zip is never deleted
+	@State private var _workDir: URL?
+	@State private var _installToken: _InstallSheetToken?
 	
 	var app: AppInfoPresentable
 	@StateObject var viewModel: InstallerStatusViewModel
@@ -35,7 +38,7 @@ struct InstallPreviewView: View {
         let method = UserDefaults.standard.integer(forKey: "Feather.installationMethod")
 		let viewModel = InstallerStatusViewModel(isIdevice: method == 1)
 		self._viewModel = StateObject(wrappedValue: viewModel)
-		self._installer = StateObject(wrappedValue: try! ServerInstaller(app: app, viewModel: viewModel))
+		self._installer = StateObject(wrappedValue: ServerInstaller(app: app, viewModel: viewModel))
 	}
 	
 	// MARK: Body
@@ -83,6 +86,10 @@ struct InstallPreviewView: View {
                 break
             }
 			
+			if case .completed = newStatus {
+				_removeWorkDir()
+			}
+			
 			if case .broken(let error) = newStatus, error is InstallManifestTimeoutError {
 				_isWebviewPresenting = false
 				// Give the web sheet time to close so the alert has somewhere to show
@@ -104,7 +111,33 @@ struct InstallPreviewView: View {
             progressTask?.cancel()
             progressTask = nil
 			BackgroundAudioManager.shared.stop()
+			if let token = _installToken {
+				token.isDismissed = true
+			}
+			if _canRemoveWorkDirOnDisappear {
+				_removeWorkDir()
+			}
 		}
+	}
+	
+	// The local server goes away with this view, but an idevice upload keeps running after dismiss
+	private var _canRemoveWorkDirOnDisappear: Bool {
+		if _installationMethod == 0 {
+			return true
+		}
+		
+		switch viewModel.status {
+		case .completed, .broken:
+			return true
+		default:
+			return false
+		}
+	}
+	
+	private func _removeWorkDir() {
+		guard let dir = _workDir else { return }
+		_workDir = nil
+		InstallWorkDirCleaner.remove(dir)
 	}
 	
 	@ViewBuilder
@@ -124,6 +157,10 @@ struct InstallPreviewView: View {
             )
             return
         }
+		
+		// Made here while the view is installed, because the task can outlive it
+		let token = _InstallSheetToken()
+		_installToken = token
 
 		Task.detached {
 			do {
@@ -131,16 +168,29 @@ struct InstallPreviewView: View {
 				try await handler.move()
 				
 				let packageUrl = try await handler.archive()
+				let workDir = await handler.workDir
 				
 				if await !isSharing {
+					await MainActor.run {
+						_workDir = workDir
+					}
+					
                     if await _installationMethod == 0 {
                         // Fully Local needs its hostname to resolve to this device
                         if await _serverMethod == 0 {
                             try LocalHostCheck.verify()
                         }
-                        await MainActor.run {
+                        let didStart = try await MainActor.run { () throws -> Bool in
+                            // A dismissed sheet has taken its server with it, so there is nothing to start
+                            guard !token.isDismissed else { return false }
+                            try installer.start()
                             installer.packageUrl = packageUrl
                             viewModel.status = .ready
+                            return true
+                        }
+                        if !didStart {
+                            InstallWorkDirCleaner.remove(workDir)
+                            return
                         }
                         
                         if case .installing = await viewModel.status {
@@ -160,6 +210,10 @@ struct InstallPreviewView: View {
                     }
 				} else {
 					let package = try await handler.moveToArchive(packageUrl, shouldOpen: !_useShareSheet)
+					// Only once the IPA is in Archives, so a failed move keeps the only copy
+					if let package, FileManager.default.fileExists(atPath: package.path) {
+						InstallWorkDirCleaner.remove(workDir)
+					}
 					
 					if await !_useShareSheet {
 						await MainActor.run {
@@ -177,6 +231,8 @@ struct InstallPreviewView: View {
 			} catch {
                 await progressTask?.cancel()
 				await MainActor.run {
+					// Nothing serves or uploads the folder once an error lands here
+					_removeWorkDir()
 					UIAlertController.showAlertWithOk(
 						title: .localized("Install"),
 						message: error.localizedDescription,
@@ -193,42 +249,11 @@ struct InstallPreviewView: View {
             bundleID: String,
             viewModel: InstallerStatusViewModel
         ) -> Task<Void, Never> {
-
-            Task.detached(priority: .background) {
-                var hasStarted = false
-
-                while !Task.isCancelled {
-                    let rawProgress = await UIApplication.installProgress(for: bundleID) ?? 0.0
-
-                    if rawProgress > 0 {
-                        hasStarted = true
-                    }
-
-                    let progress = await hasStarted
-                        ? _normalizeInstallProgress(rawProgress)
-                        : 0.0
-
-                    Logger.misc.info("Install progress for \(bundleID): \(progress) - \(rawProgress) - \(viewModel.installProgress)")
-
-                    await MainActor.run {
-                        viewModel.installProgress = progress
-                    }
-
-                    if hasStarted && rawProgress == 0 {
-                        await MainActor.run {
-                            viewModel.installProgress = 1.0
-                            viewModel.status = .completed(.success(()))
-                            print(viewModel.installProgress)
-                        }
-                        break
-                    }
-
-                    try? await Task.sleep(nanoseconds: 1_000_000) // 1 ms
-                }
-            }
+            InstallProgressPoller.start(bundleID: bundleID, viewModel: viewModel)
         }
+}
 
-        private func _normalizeInstallProgress(_ rawProgress: Double) -> Double {
-            min(1.0, max(0.0, (rawProgress - 0.6) / 0.3))
-        }
+/// Lets the install task see that its sheet was dismissed. Only touched on the main thread.
+private final class _InstallSheetToken {
+	var isDismissed = false
 }
