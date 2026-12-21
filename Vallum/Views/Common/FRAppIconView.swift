@@ -71,18 +71,44 @@ enum AppIconCache {
 		let folderKey = _folderKey(isSigned: app.isSigned, uuid: uuid)
 		// A stat on the known .app folder is much cheaper than listing the uuid folder again
 		if let folder = _appFolders.object(forKey: folderKey) {
-			let url = (folder as URL).appendingPathComponent(icon)
-			if let modified = _modificationDate(of: url) {
-				return (url, modified)
+			if let file = _resolve(icon, in: folder as URL) {
+				return file
+			}
+			// The folder is still there, so the app simply has no icon file
+			if _modificationDate(of: folder as URL) != nil {
+				return nil
 			}
 		}
 
 		// Not known yet, or the .app folder was renamed in Files
 		guard let folder = Storage.shared.getAppDirectory(for: app) else { return nil }
 		_appFolders.setObject(folder as NSURL, forKey: folderKey)
-		let url = folder.appendingPathComponent(icon)
-		guard let modified = _modificationDate(of: url) else { return nil }
-		return (url, modified)
+		return _resolve(icon, in: folder)
+	}
+
+	/// Finds the file UIImage(contentsOfFile:) would load for icon. Apps list icons by base
+	/// name ("AppIcon60x60"), and the file on disk is usually "AppIcon60x60@2x.png".
+	private static func _resolve(_ icon: String, in folder: URL) -> (url: URL, modified: Date)? {
+		guard !icon.isEmpty else { return nil }
+		let ns = icon as NSString
+		let hasExtension = !ns.pathExtension.isEmpty
+		let base = hasExtension ? ns.deletingPathExtension : icon
+		let ext = hasExtension ? ns.pathExtension : "png"
+		var names: [String] = hasExtension ? [] : [icon]
+		for suffix in ["", "~ipad"] {
+			names += ["\(base)@3x\(suffix).\(ext)", "\(base)@2x\(suffix).\(ext)", "\(base)\(suffix).\(ext)"]
+		}
+		// A name like "Icon.png" goes last so Icon@2x.png wins, as UIImage(contentsOfFile:) does
+		if hasExtension {
+			names.append(icon)
+		}
+		for name in names {
+			let url = folder.appendingPathComponent(name)
+			if let modified = _modificationDate(of: url) {
+				return (url, modified)
+			}
+		}
+		return nil
 	}
 
 	private static func _modificationDate(of url: URL) -> Date? {
