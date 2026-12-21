@@ -44,6 +44,8 @@ Please do not report problems with Vallum to Ksign or Feather. Vallum is a separ
 - Khoindvn, product manager of Ksign.
 - [Zsign](https://github.com/khcrysalis/Zsign-Package) and [IDeviceKit](https://github.com/khcrysalis/IDeviceKit), packaged by khcrysalis.
 - [idevice](https://github.com/jkcoxson/idevice) by jkcoxson.
+- [hotd0g](https://github.com/lostfnm/hotd0g) by lost (lostfnm), the iOS bug the Installed Apps tab can use to reach app data.
+- [WQ Files](https://github.com/kolbicz/WQFiles) by kolbicz, whose hotd0g code Vallum uses.
 - ElleKit by Évelyne Bélanger.
 - Everyone who translated Ksign and Feather.
 
@@ -54,6 +56,7 @@ Some parts come with their own licenses:
 - ElleKit is under the BSD 3-clause license. See [LICENSE_ELLEKIT](LICENSE_ELLEKIT).
 - The [Zsign](Zsign/LICENSE) and [IDeviceKit](IDeviceKit/LICENSE) submodules are under the MIT license. Zsign also includes code from LiveContainer under the Apache License 2.0. See [LICENSE_LC](LICENSE_LC).
 - [AltSourceKit](AltSourceKit/LICENSE) and [NimbleKit](NimbleKit/LICENSE) are under the MIT license.
+- The code from WQ Files in `Vallum/Utilities/Access/WQFiles`, including its hotd0g port, is under the GNU General Public License v3.0 or later.
 
 ## Disclaimer
 Vallum is maintained and released only here on GitHub. There is no Vallum website outside this repository. Avoid other sites that offer Vallum downloads, as they are often malicious.

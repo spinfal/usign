@@ -18,6 +18,11 @@ manual:
   - name: "Zsign"
     file: "Zsign/LICENSE"
 
+  - source: https://github.com/kolbicz/WQFiles
+    name: WQ Files
+    body: |-
+      GPL-3.0-or-later. Includes hotd0g by lost (lostfnm), https://github.com/lostfnm/hotd0g
+
   - name: "LiveContainer"
     file: "LICENSE_LC"
     

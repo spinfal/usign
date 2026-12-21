@@ -14,7 +14,12 @@ struct InstalledAppsSetupView: View {
 	@State private var _result = ""
 	@State private var _isTesting = false
 	
+	@State private var _hotd0gResult = ""
+	@State private var _needsCarrier = false
+	@State private var _isPickingCarrier = false
+	
 	private let _store = TokenStore(defaults: .standard)
+	private static let _hotd0g = Hotd0gAccessProvider()
 	
 	var body: some View {
 		NBList(.localized("Installed Apps")) {
@@ -32,6 +37,23 @@ struct InstalledAppsSetupView: View {
 				}
 			}
 			
+			NBSection("hotd0g") {
+				Button(.localized("Test hotd0g")) {
+					_testHotd0g()
+				}
+				.disabled(_isTesting)
+				if _needsCarrier {
+					Button(.localized("Choose Carrier Folder")) {
+						_isPickingCarrier = true
+					}
+				}
+				if !_hotd0gResult.isEmpty {
+					Text(_hotd0gResult)
+						.font(.footnote.monospaced())
+						.textSelection(.enabled)
+				}
+			}
+			
 			NBSection(.localized("Test")) {
 				Button(_isTesting ? String.localized("Testing...") : String.localized("Test Access")) {
 					_test()
@@ -43,6 +65,36 @@ struct InstalledAppsSetupView: View {
 						.textSelection(.enabled)
 				}
 			}
+		}
+		.sheet(isPresented: $_isPickingCarrier) {
+			CarrierFolderPicker { url in
+				do {
+					try Self._hotd0g.setCarrierFolder(url)
+					_hotd0gResult = "carrier set: \(url.lastPathComponent)"
+				} catch {
+					_hotd0gResult = error.localizedDescription
+				}
+				_needsCarrier = Self._hotd0g.needsCarrierFolder
+			}
+		}
+	}
+	
+	private func _testHotd0g() {
+		_isTesting = true
+		Task {
+			let provider = Self._hotd0g
+			let state = await provider.prepare()
+			_needsCarrier = provider.needsCarrierFolder
+			var lines = ["state: \(state)", "status: \(wq_hotdog_status())"]
+			if let identity = wq_hotdog_identity_problem() {
+				lines.append("identity: \(identity)")
+			}
+			let root = Hotd0gAccessProvider.dataRoot
+			if let folders = try? FileManager.default.contentsOfDirectory(atPath: root) {
+				lines.append("\(root): \(folders.count) folders")
+			}
+			_hotd0gResult = lines.joined(separator: "\n")
+			_isTesting = false
 		}
 	}
 	
