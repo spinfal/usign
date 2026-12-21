@@ -21,18 +21,22 @@ struct InstalledAppsSetupView: View {
 			Section {
 				EmptyView()
 			} footer: {
-				Text(.localized("The Installed Apps tab in the Library can show the apps on this device and work with their data. To reach other apps' data, Vallum uses bugs in iOS that Apple has not fixed. Access stays on this device, and nothing runs until you turn a method on below."))
+				Text(.localized("The Installed Apps tab in the Library lists the apps on this device and can show, back up, restore and clear their data. To reach other apps' data, Vallum uses bugs in iOS that Apple has not fixed. Access stays on this device, and nothing runs until you turn a method on below."))
 			}
 
 			_tokensSection()
 			_hotd0gSection()
 			_worseQuerySection()
-			
+
 			NBSection(.localized("Icons")) {
 				Toggle(.localized("Find Missing Icons on the App Store"), isOn: $_appStoreIcons)
 			} footer: {
 				Text(.localized("When iOS has no icon for an app, Vallum can look it up on the App Store. That sends the app's bundle ID to Apple, so it is off by default."))
 			}
+		}
+		.task {
+			// Does nothing unless a method is on, so opening this page never probes on its own
+			await _coordinator.start()
 		}
 		.onChange(of: _appStoreIcons) { _ in
 			AppIconProvider.forgetMisses()
@@ -128,7 +132,7 @@ extension InstalledAppsSetupView {
 			Text(.localized("worse_query works on iOS 26.0 to 26.7.3 and 27.0 to 27.3 beta 1, and needs an App Group in Vallum's signature."))
 		}
 	}
-	
+
 	@ViewBuilder
 	private func _methodToggle(_ method: AccessMethod, title: String) -> some View {
 		Toggle(isOn: Binding(

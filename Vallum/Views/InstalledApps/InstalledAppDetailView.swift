@@ -9,7 +9,7 @@ import InstalledAppsCore
 
 struct InstalledAppDetailView: View {
 	let app: InstalledApp
-	
+
 	@ObservedObject private var _model = InstalledAppsViewModel.shared
 	@Environment(\.dismiss) private var _dismiss
 	@State private var _icon: UIImage?
@@ -18,7 +18,7 @@ struct InstalledAppDetailView: View {
 	@State private var _busyText: String?
 	@State private var _isChoosingBackup = false
 	@State private var _backups: [URL] = []
-	
+
 	var body: some View {
 		NBList(app.name ?? app.bundleID) {
 			Section {
@@ -41,7 +41,7 @@ struct InstalledAppDetailView: View {
 				}
 				.padding(.vertical, 4)
 			}
-			
+
 			NBSection(.localized("Data")) {
 				if let folder = app.dataContainer {
 					LabeledContent(.localized("Size")) {
@@ -65,7 +65,7 @@ struct InstalledAppDetailView: View {
 						.textSelection(.enabled)
 				}
 			}
-			
+
 			if !app.relatedGroups.isEmpty {
 				NBSection(.localized("Possibly Related App Groups")) {
 					ForEach(app.relatedGroups, id: \.self) { group in
@@ -87,7 +87,7 @@ struct InstalledAppDetailView: View {
 					Text(.localized("These look like they belong to this app, but Vallum can't be sure. Turn one on to include it when backing up or clearing data."))
 				}
 			}
-			
+
 			if let folder = app.dataContainer {
 				NBSection(.localized("Manage Data")) {
 					NavigationLink {
@@ -120,19 +120,22 @@ struct InstalledAppDetailView: View {
 				}
 				.disabled(_busyText != nil)
 			}
-			
+
 			NBSection(.localized("Actions")) {
 				Button {
 					UIApplication.openApp(with: app.bundleID)
 				} label: {
 					Label(.localized("Open"), systemImage: "arrow.up.forward.app")
 				}
+				.disabled(app.isOffloaded)
 				Button {} label: {
 					Label(.localized("Uninstall"), systemImage: "trash")
 				}
 				.disabled(true)
 			} footer: {
-				Text(.localized("Uninstalling needs a pairing connection, which a later update adds."))
+				Text(app.isOffloaded
+					? .localized("This app was offloaded or removed, so only its data is left and it can't be opened. Uninstalling needs a pairing connection, which a later update adds.")
+					: .localized("Uninstalling needs a pairing connection, which a later update adds."))
 			}
 		}
 		.toolbar {
@@ -173,7 +176,7 @@ extension InstalledAppDetailView {
 	private var _appName: String {
 		app.name ?? app.bundleID
 	}
-	
+
 	private var _sources: [BackupSource] {
 		guard let folder = app.dataContainer else { return [] }
 		let groups = app.relatedGroups
@@ -181,15 +184,15 @@ extension InstalledAppDetailView {
 			.map { BackupSource(url: $0, archiveName: "Groups/" + $0.lastPathComponent) }
 		return [BackupSource(url: folder, archiveName: "Data")] + groups
 	}
-	
+
 	private var _folderList: String {
 		_sources.map { $0.url.path }.joined(separator: "\n")
 	}
-	
+
 	private static var _backupsFolder: URL {
 		FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Backups", isDirectory: true)
 	}
-	
+
 	private func _confirm(_ title: String, _ message: String, button: String, destructive: Bool = true, action: @escaping () -> Void) {
 		UIAlertController.showAlert(
 			title: title,
@@ -200,7 +203,7 @@ extension InstalledAppDetailView {
 			]
 		)
 	}
-	
+
 	private func _confirmClearCaches() {
 		_confirm(
 			.localized("Clear Caches for \(_appName)?"),
@@ -215,7 +218,7 @@ extension InstalledAppDetailView {
 			}
 		}
 	}
-	
+
 	private func _confirmClearAll() {
 		UIAlertController.showAlert(
 			title: .localized("Clear All Data for \(_appName)?"),
@@ -242,7 +245,7 @@ extension InstalledAppDetailView {
 			]
 		)
 	}
-	
+
 	private func _confirmBackUp() {
 		_confirm(
 			.localized("Back Up \(_appName)?"),
@@ -256,7 +259,7 @@ extension InstalledAppDetailView {
 			}
 		}
 	}
-	
+
 	private func _chooseBackup() {
 		let folder = Self._backupsFolder.appendingPathComponent(app.bundleID, isDirectory: true)
 		let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
@@ -270,17 +273,22 @@ extension InstalledAppDetailView {
 			_isChoosingBackup = true
 		}
 	}
-	
+
 	private func _backupLabel(_ backup: URL) -> String {
 		let size = (try? FileManager.default.attributesOfItem(atPath: backup.path))?[.size] as? NSNumber
 		let sizeText = size.map { ByteCountFormatter.string(fromByteCount: $0.int64Value, countStyle: .file) } ?? ""
 		return backup.deletingPathExtension().lastPathComponent + (sizeText.isEmpty ? "" : " (\(sizeText))")
 	}
-	
+
 	private func _confirmRestore(_ backup: URL) {
+		// Turn on the related App Groups this backup has data for, so they are restored too
+		let groupsInBackup = (try? AppDataActions.groupNames(in: backup)) ?? []
+		for group in app.relatedGroups where groupsInBackup.contains("Groups/" + group.lastPathComponent) {
+			_includedGroups.insert(group)
+		}
 		_confirm(
 			.localized("Restore \(_appName)?"),
-			.localized("This replaces the data in:") + "\n\n" + _folderList + "\n\n" + .localized("with the backup from") + " " + backup.deletingPathExtension().lastPathComponent + ". " + .localized("A safety backup of the current data is saved first. Close the app first."),
+			.localized("This replaces the data in:") + "\n\n" + _folderList + "\n\n" + .localized("with the backup from") + " " + backup.deletingPathExtension().lastPathComponent + ". " + .localized("Vallum backs up the current data before restoring. Close the app first."),
 			button: .localized("Restore")
 		) {
 			_run(.localized("Restoring...")) { sources in
@@ -289,7 +297,7 @@ extension InstalledAppDetailView {
 			}
 		}
 	}
-	
+
 	/// Gets access, runs the work off the main thread, then reports the result and refreshes the size
 	private func _run(_ busyText: String, _ work: @escaping ([BackupSource]) throws -> String?) {
 		let sources = _sources

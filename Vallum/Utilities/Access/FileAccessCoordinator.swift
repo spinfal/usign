@@ -23,6 +23,10 @@ final class FileAccessCoordinator: ObservableObject {
 	private let _cache = AccessChoiceCache(defaults: .standard)
 	private var _providers: [AccessMethod: FileAccessProvider] = [:]
 	private var _startedThisLaunch = false
+	/// The check that is running, so callers wait for it instead of reading a half-done result
+	private var _probeTask: Task<Void, Never>?
+	/// Settings changed while a check ran, so it runs once more when it ends
+	private var _needsReprobe = false
 	private static var _signature: String?
 
 	/// The methods this build can use, in the order the setup page shows them
@@ -50,8 +54,13 @@ final class FileAccessCoordinator: ObservableObject {
 		_preferences.isEnabled(method)
 	}
 
-	/// Runs once per launch, and only when the user has turned something on
+	/// Runs once per launch, and only when the user has turned something on.
+	/// Waits for a check that is already running.
 	func start() async {
+		if let running = _probeTask {
+			await running.value
+			return
+		}
 		guard !_startedThisLaunch, isAnyEnabled else { return }
 		_startedThisLaunch = true
 		await _probe()
@@ -59,12 +68,20 @@ final class FileAccessCoordinator: ObservableObject {
 
 	func ensureAccess(to path: String) async -> Bool {
 		await start()
+		if let running = _probeTask {
+			await running.value
+		}
 		if let active = activeMethod, let provider = _providers[active], await provider.ensureAccess(to: path) {
 			return true
 		}
-		// Another working method may cover a folder the active one does not
-		for method in availableMethods where method != activeMethod && states[method] == .working {
-			if let provider = _providers[method], await provider.ensureAccess(to: path) {
+		// Another enabled method may cover a folder the active one does not. Ones not tried yet are tried now.
+		let enabled = Set(availableMethods.filter { isEnabled($0) })
+		for method in orderedMethods(enabled: enabled, remembered: nil) where method != activeMethod {
+			guard let provider = _providers[method] else { continue }
+			if states[method] == .untested {
+				states[method] = await provider.prepare()
+			}
+			if states[method] == .working, await provider.ensureAccess(to: path) {
 				return true
 			}
 		}
@@ -112,29 +129,48 @@ final class FileAccessCoordinator: ObservableObject {
 	// MARK: Probing
 
 	private func _probe() async {
-		guard !isProbing else { return }
+		if let running = _probeTask {
+			// A check is already running with settings read before this change
+			_needsReprobe = true
+			await running.value
+			return
+		}
+		let task = Task { await self._runProbe() }
+		_probeTask = task
+		await task.value
+		_probeTask = nil
+		if _needsReprobe {
+			_needsReprobe = false
+			await _probe()
+		}
+	}
+
+	private func _runProbe() async {
 		isProbing = true
 		defer { isProbing = false }
 
 		let build = Self._osBuild()
 		let signature = await Self._appSignature()
 		let enabled = Set(availableMethods.filter { isEnabled($0) })
-		activeMethod = nil
+		var found: AccessMethod?
 
 		for method in orderedMethods(enabled: enabled, remembered: _cache.remembered(build: build, signature: signature)) {
+			// Once one works the escapes are left alone, but pasted tokens are always tried,
+			// since that is cheap and tells the user whether each token still works
+			if found != nil && method != .tokens { continue }
 			guard let provider = _providers[method] else { continue }
 			let state = await provider.prepare()
 			states[method] = state
-			if state == .working {
-				activeMethod = method
+			if state == .working && found == nil {
+				found = method
 				_cache.remember(method, build: build, signature: signature)
-				// The first method that works is enough, the rest are not touched
-				break
 			}
 		}
 		for method in AccessMethod.allCases where !enabled.contains(method) {
 			states[method] = .off
 		}
+		// Set once at the end, so nobody reads "no method" while the check runs
+		activeMethod = found
 		tokens = tokenStore.tokens
 	}
 
