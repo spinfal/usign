@@ -81,9 +81,16 @@ struct LibraryView: View {
 		_splitView {
 			VStack(spacing: 0) {
 				Picker("", selection: $_selectedTab) {
-					Text(.localized("Downloaded Apps")).tag(0)
-					Text(.localized("Signed Apps")).tag(1)
-					Text(.localized("Installed")).tag(2)
+					// Short names fit three segments on narrow screens, wide layouts have room for "Apps"
+					if _horizontalSizeClass == .regular {
+						Text(.localized("Downloaded Apps")).tag(0)
+						Text(.localized("Signed Apps")).tag(1)
+						Text(.localized("Installed Apps")).tag(2)
+					} else {
+						Text(.localized("Downloaded")).tag(0)
+						Text(.localized("Signed")).tag(1)
+						Text(.localized("Installed")).tag(2)
+					}
 				}
 				.pickerStyle(SegmentedPickerStyle())
 				.padding(.horizontal)
