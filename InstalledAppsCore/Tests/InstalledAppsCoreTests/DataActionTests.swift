@@ -208,6 +208,24 @@ final class DataActionTests: XCTestCase {
 		XCTAssertEqual(_snapshot(_container), before)
 	}
 
+	func test_groupNamesInBackup() throws {
+		let backup = try AppDataActions.backup(_sources, bundleID: "com.example.app", to: _backups, date: Date())
+		XCTAssertEqual(try AppDataActions.groupNames(in: backup), ["Groups/group.com.example.app"])
+	}
+	
+	func test_restoreOfBackupWithMissingGroupSaysWhichGroup() throws {
+		let backup = try AppDataActions.backup(_sources, bundleID: "com.example.app", to: _backups, date: Date())
+		let before = _snapshot(_container)
+		let dataOnly = [BackupSource(url: _container, archiveName: "Data")]
+		XCTAssertThrowsError(try AppDataActions.restore(backup, into: dataOnly, safetyDirectory: _backups, date: Date())) { error in
+			guard case AppDataActionError.groupNotIncluded(let name) = error else {
+				return XCTFail("expected groupNotIncluded, got \(error)")
+			}
+			XCTAssertEqual(name, "Groups/group.com.example.app")
+		}
+		XCTAssertEqual(_snapshot(_container), before)
+	}
+	
 	func test_restoreRejectsEntriesOutsideTheSources() throws {
 		let before = _snapshot(_container)
 		let escaping = try _makeArchive([("Data/Documents/ok.txt", "fine"), ("Data/../escape.txt", "escaped")])
