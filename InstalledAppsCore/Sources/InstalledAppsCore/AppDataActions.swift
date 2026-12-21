@@ -38,8 +38,6 @@ public enum AppDataActionError: LocalizedError {
 public enum AppDataActions {
 	/// Never cleared, backed up over or restored: iOS's own files in a container
 	static let protectedNames: Set<String> = [".com.apple.mobile_container_manager.metadata.plist", "SystemData"]
-	/// Vallum's own working folders inside a container during a restore
-	static let workingPrefix = ".vallum-"
 
 	// MARK: Clearing
 
@@ -55,36 +53,14 @@ public enum AppDataActions {
 		}
 	}
 
-	/// The folder at relative under root, only when every folder on the way is a real folder.
-	/// The app owns these folders and can be running, so any of them could be a planted link.
-	static func _realFolder(in root: URL, _ relative: String) -> URL? {
-		var current = root
-		for part in relative.split(separator: "/") {
-			current = current.appendingPathComponent(String(part))
-			guard (try? FileManager.default.attributesOfItem(atPath: current.path))?[.type] as? FileAttributeType == .typeDirectory else {
-				return nil
-			}
-		}
-		return current
-	}
-
-	/// Removes everything inside a folder but keeps the folder. Links are removed as links,
-	/// so whatever they point to is never touched, and a folder reached through a link is skipped.
+	/// Removes everything inside a folder but keeps the folder. The folder is opened one level
+	/// at a time without following links, so a folder reached through a link is skipped.
 	static func _emptyFolder(in container: URL, _ relative: String) throws {
-		let fileManager = FileManager.default
-		guard let folder = _realFolder(in: container, relative) else { return }
-		for name in try fileManager.contentsOfDirectory(atPath: folder.path) {
-			let item = folder.appendingPathComponent(name)
-			// Checked again right before each removal, in case a folder was swapped for a link
-			guard _realFolder(in: container, relative) != nil else { return }
-			do {
-				try fileManager.removeItem(at: item)
-			} catch {
-				throw AppDataActionError.failed(path: item.path, reason: error.localizedDescription)
-			}
-		}
+		guard let folder = SafeFolder.open(container, relative) else { return }
+		defer { close(folder) }
+		try SafeFolder.removeContents(of: folder)
 	}
-
+	
 	// MARK: Backup
 
 	public static func backup(_ sources: [BackupSource], bundleID: String, to directory: URL, date: Date) throws -> URL {
@@ -135,41 +111,21 @@ public enum AppDataActions {
 	/// Adds a folder's files and folders under its archive name. Links are left out, and a
 	/// file that disappears or can't be read while the app runs is skipped.
 	static func _add(_ source: BackupSource, to archive: Archive) throws {
-		guard let enumerator = FileManager.default.enumerator(atPath: source.url.path) else { return }
-		while let relative = enumerator.nextObject() as? String {
-			if relative.split(separator: "/").first.map({ $0.hasPrefix(workingPrefix) }) == true {
-				enumerator.skipDescendants()
-				continue
-			}
+		guard let root = SafeFolder.open(source.url, "") else { return }
+		defer { close(root) }
+		try SafeFolder.walk(root) { relative, file, size in
 			let entryPath = source.archiveName + "/" + relative
-			switch enumerator.fileAttributes?[.type] as? FileAttributeType {
-			case .typeDirectory?:
+			guard let file else {
 				try archive.addEntry(with: entryPath + "/", type: .directory, uncompressedSize: Int64(0), provider: { _, _ in Data() })
-			case .typeRegular?:
-				let parent = (relative as NSString).deletingLastPathComponent
-				guard _realFolder(in: source.url, parent) != nil else { continue }
-				// O_NOFOLLOW and fstat, so a file swapped for a link after listing is never read
-				let fileURL = source.url.appendingPathComponent(relative)
-				let descriptor = open(fileURL.path, O_RDONLY | O_NOFOLLOW)
-				guard descriptor >= 0 else { continue }
-				var info = stat()
-				guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
-					close(descriptor)
-					continue
-				}
-				let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-				let size = Int64(info.st_size)
-				try archive.addEntry(with: entryPath, type: .file, uncompressedSize: size, compressionMethod: .deflate, provider: { position, chunk in
-					try handle.seek(toOffset: UInt64(position))
-					return handle.readData(ofLength: chunk)
-				})
-			default:
-				// Links and anything else are not backed up
-				continue
+				return
 			}
+			try archive.addEntry(with: entryPath, type: .file, uncompressedSize: size, compressionMethod: .deflate, provider: { position, chunk in
+				try file.seek(toOffset: UInt64(position))
+				return file.readData(ofLength: chunk)
+			})
 		}
 	}
-
+	
 	// MARK: Restore
 
 	/// Replaces the backed-up items in each folder with the backup's. A safety backup of the
