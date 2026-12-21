@@ -20,12 +20,15 @@ public struct BackupSource: Equatable {
 
 public enum AppDataActionError: LocalizedError {
 	case unsafeEntry(String)
+	case unsafeName(String)
 	case failed(path: String, reason: String)
 
 	public var errorDescription: String? {
 		switch self {
 		case .unsafeEntry(let path):
 			return "The backup contains a path that points outside the app's folders: \(path)"
+		case .unsafeName(let name):
+			return "\(name) can't be used as a backup folder name."
 		case .failed(let path, let reason):
 			return "\(path): \(reason)"
 		}
@@ -42,25 +45,38 @@ public enum AppDataActions {
 
 	public static func clearCaches(in container: URL) throws {
 		for folder in ["Library/Caches", "tmp"] {
-			try _emptyFolder(container.appendingPathComponent(folder))
+			try _emptyFolder(in: container, folder)
 		}
 	}
 
 	public static func clearAllData(in container: URL) throws {
 		for folder in ["Documents", "Library", "tmp"] {
-			try _emptyFolder(container.appendingPathComponent(folder))
+			try _emptyFolder(in: container, folder)
 		}
 	}
 
-	/// Removes everything inside a folder but keeps the folder. Links are removed as links,
-	/// so whatever they point to is never touched, and a folder that is itself a link is skipped.
-	static func _emptyFolder(_ folder: URL) throws {
-		let fileManager = FileManager.default
-		guard (try? fileManager.attributesOfItem(atPath: folder.path))?[.type] as? FileAttributeType == .typeDirectory else {
-			return
+	/// The folder at relative under root, only when every folder on the way is a real folder.
+	/// The app owns these folders and can be running, so any of them could be a planted link.
+	static func _realFolder(in root: URL, _ relative: String) -> URL? {
+		var current = root
+		for part in relative.split(separator: "/") {
+			current = current.appendingPathComponent(String(part))
+			guard (try? FileManager.default.attributesOfItem(atPath: current.path))?[.type] as? FileAttributeType == .typeDirectory else {
+				return nil
+			}
 		}
+		return current
+	}
+
+	/// Removes everything inside a folder but keeps the folder. Links are removed as links,
+	/// so whatever they point to is never touched, and a folder reached through a link is skipped.
+	static func _emptyFolder(in container: URL, _ relative: String) throws {
+		let fileManager = FileManager.default
+		guard let folder = _realFolder(in: container, relative) else { return }
 		for name in try fileManager.contentsOfDirectory(atPath: folder.path) {
 			let item = folder.appendingPathComponent(name)
+			// Checked again right before each removal, in case a folder was swapped for a link
+			guard _realFolder(in: container, relative) != nil else { return }
 			do {
 				try fileManager.removeItem(at: item)
 			} catch {
@@ -72,6 +88,9 @@ public enum AppDataActions {
 	// MARK: Backup
 
 	public static func backup(_ sources: [BackupSource], bundleID: String, to directory: URL, date: Date) throws -> URL {
+		guard _isSafeName(bundleID) else {
+			throw AppDataActionError.unsafeName(bundleID)
+		}
 		let fileManager = FileManager.default
 		let folder = directory.appendingPathComponent(bundleID, isDirectory: true)
 		try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -87,6 +106,12 @@ public enum AppDataActions {
 			throw error
 		}
 		return url
+	}
+
+	/// Letters, digits, dots, dashes and underscores, and never "." or "..", so it stays one folder name
+	static func _isSafeName(_ name: String) -> Bool {
+		guard !name.isEmpty, name != ".", name != ".." else { return false }
+		return name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-" || $0 == "_") }
 	}
 
 	static func _dateName(_ date: Date) -> String {
@@ -121,14 +146,19 @@ public enum AppDataActions {
 			case .typeDirectory?:
 				try archive.addEntry(with: entryPath + "/", type: .directory, uncompressedSize: Int64(0), provider: { _, _ in Data() })
 			case .typeRegular?:
+				let parent = (relative as NSString).deletingLastPathComponent
+				guard _realFolder(in: source.url, parent) != nil else { continue }
+				// O_NOFOLLOW and fstat, so a file swapped for a link after listing is never read
 				let fileURL = source.url.appendingPathComponent(relative)
-				guard
-					let handle = try? FileHandle(forReadingFrom: fileURL),
-					let size = (enumerator.fileAttributes?[.size] as? NSNumber)?.int64Value
-				else {
+				let descriptor = open(fileURL.path, O_RDONLY | O_NOFOLLOW)
+				guard descriptor >= 0 else { continue }
+				var info = stat()
+				guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+					close(descriptor)
 					continue
 				}
-				defer { try? handle.close() }
+				let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+				let size = Int64(info.st_size)
 				try archive.addEntry(with: entryPath, type: .file, uncompressedSize: size, compressionMethod: .deflate, provider: { position, chunk in
 					try handle.seek(toOffset: UInt64(position))
 					return handle.readData(ofLength: chunk)
@@ -150,26 +180,28 @@ public enum AppDataActions {
 		let plan = try _plan(archive, sources: sources)
 
 		// Named after the backup's own folder, which is the bundle ID
-		let bundleID = backup.deletingLastPathComponent().lastPathComponent
+		let folderName = backup.deletingLastPathComponent().lastPathComponent
+		let bundleID = _isSafeName(folderName) ? folderName : "Restore"
 		let safety = try Self.backup(sources, bundleID: bundleID, to: safetyDirectory, date: date)
 
 		let involved = sources.filter { source in plan.contains { $0.source == source } }
 		let fileManager = FileManager.default
-		let token = UUID().uuidString
+		// Staging and set-aside originals live in Vallum's own temporary folder, which the app
+		// being restored can't reach, so it can't redirect these writes with planted links
+		let work = fileManager.temporaryDirectory.appendingPathComponent("vallum-restore-" + UUID().uuidString, isDirectory: true)
 		var staging: [URL: URL] = [:]
 		var asides: [URL: URL] = [:]
 		var swapped: [(original: URL, aside: URL?)] = []
 
 		func cleanUp() {
-			for folder in staging.values { try? fileManager.removeItem(at: folder) }
-			for folder in asides.values { try? fileManager.removeItem(at: folder) }
+			try? fileManager.removeItem(at: work)
 		}
 
 		do {
-			// 1. Extract everything into a staging folder inside each source
-			for source in involved {
-				let folder = source.url.appendingPathComponent(workingPrefix + "restore-" + token, isDirectory: true)
-				try fileManager.createDirectory(at: folder, withIntermediateDirectories: false)
+			// 1. Extract everything into a staging folder for each source
+			for (index, source) in involved.enumerated() {
+				let folder = work.appendingPathComponent("\(index)/staged", isDirectory: true)
+				try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
 				staging[source.url] = folder
 			}
 			for item in plan {
@@ -184,10 +216,10 @@ public enum AppDataActions {
 			}
 
 			// 2. Swap each staged top-level item in, keeping the original aside
-			for source in involved {
+			for (index, source) in involved.enumerated() {
 				guard let folder = staging[source.url] else { continue }
-				let aside = source.url.appendingPathComponent(workingPrefix + "before-" + token, isDirectory: true)
-				try fileManager.createDirectory(at: aside, withIntermediateDirectories: false)
+				let aside = work.appendingPathComponent("\(index)/before", isDirectory: true)
+				try fileManager.createDirectory(at: aside, withIntermediateDirectories: true)
 				asides[source.url] = aside
 				for name in try fileManager.contentsOfDirectory(atPath: folder.path) where !protectedNames.contains(name) {
 					let original = source.url.appendingPathComponent(name)
