@@ -11,7 +11,7 @@ import NimbleViews
 // MARK: - Page
 /// Settings pages shown in the detail column (wide screens) or pushed (compact width)
 fileprivate enum SettingsPage: Hashable {
-	case about, appIcon, appearance, certificates, logs, appFeatures, signingOptions, archive, installation, reset
+	case about, appIcon, appearance, certificates, logs, appFeatures, signingOptions, archive, installation, installedApps, reset
 }
 
 // MARK: - View
@@ -95,6 +95,9 @@ struct SettingsView: View {
 					NavigationLink(value: SettingsPage.installation) {
                         Label(.localized("Installation"), systemImage: "server.rack")
                     }
+					NavigationLink(value: SettingsPage.installedApps) {
+						Label(.localized("Installed Apps"), systemImage: "square.stack.3d.up")
+					}
 				}
 				
 				_directories()
@@ -156,6 +159,7 @@ extension SettingsView {
 		case .signingOptions: ConfigurationView()
 		case .archive: ArchiveView()
 		case .installation: InstallationView()
+		case .installedApps: InstalledAppsSetupView()
 		case .reset: ResetView()
 		case nil: EmptyView()
 		}
