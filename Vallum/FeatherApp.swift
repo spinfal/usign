@@ -17,7 +17,7 @@ struct FeatherApp: App {
 	@StateObject var downloadManager = DownloadManager.shared
 	@StateObject var accentColorManager = AccentColorManager.shared
     @StateObject var extractManager = ExtractManager.shared
-	// Not observed here, LogsView observes it, so log lines do not re-run the whole scene
+	// Only LogsView observes this, so log lines do not re-run the whole scene
 	let logsManager = LogsManager.shared
 	let storage = Storage.shared
 

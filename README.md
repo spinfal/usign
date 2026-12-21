@@ -6,7 +6,7 @@
 
 Vallum is an iOS app signer with iPhone Duo support.
 
-It is a fork of [Ksign](https://github.com/nyasami/ksign) by Nyasami, which is itself based on [Feather](https://github.com/claration/Feather) by khcrysalis (samara). Almost everything Vallum can do comes from their work. Vallum adds iPhone Duo support and a few changes of its own on top.
+It is a fork of [Ksign](https://github.com/nyasami/ksign) by Nyasami, which is itself based on [Feather](https://github.com/claration/Feather) by khcrysalis (samara). Almost everything Vallum can do comes from their work. Vallum adds iPhone Duo support and a few changes of its own.
 
 ## Features
 
@@ -52,7 +52,7 @@ Vallum is licensed under the GNU General Public License v3.0, the same as Ksign 
 
 Some parts come with their own licenses:
 - ElleKit is under the BSD 3-clause license. See [LICENSE_ELLEKIT](LICENSE_ELLEKIT).
-- The [Zsign](Zsign/LICENSE) and [IDeviceKit](IDeviceKit/LICENSE) submodules are under the MIT license. Zsign also includes code from LiveContainer under the Apache License 2.0, see [Zsign/LICENSE_LC](Zsign/LICENSE_LC).
+- The [Zsign](Zsign/LICENSE) and [IDeviceKit](IDeviceKit/LICENSE) submodules are under the MIT license. Zsign also includes code from LiveContainer under the Apache License 2.0. See [Zsign/LICENSE_LC](Zsign/LICENSE_LC).
 - [AltSourceKit](AltSourceKit/LICENSE) and [NimbleKit](NimbleKit/LICENSE) are under the MIT license.
 
 ## Disclaimer

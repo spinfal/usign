@@ -22,7 +22,7 @@ class ServerInstaller: Identifiable, ObservableObject {
 	var packageUrl: URL?
 	var app: AppInfoPresentable
 	@ObservedObject var viewModel: InstallerStatusViewModel
-	/// Built in start(), so the idevice and share paths never pay for a server they do not use
+	/// Built in start(), so the idevice and share paths never build a server they do not use
 	private var _server: Application?
 	
 	/// True once start() has succeeded, until the installer goes away

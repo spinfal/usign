@@ -55,7 +55,7 @@ final class ArchiveHandler: NSObject {
 			let zipUrl = self.workDir.appendingPathComponent("Archive.zip")
 			let ipaUrl = self.workDir.appendingPathComponent("Archive.ipa")
 			
-			// Zip reports once per file, so only 1% steps are sent to the main thread
+			// Zip reports progress once per file, so only 1% steps are sent to the main thread
 			let throttle = _ZipProgressThrottle()
 			
 			try await Zip.zipFiles(
@@ -82,7 +82,7 @@ final class ArchiveHandler: NSObject {
 			}
 			
 			try FileManager.default.moveItem(at: zipUrl, to: ipaUrl)
-			// Payload was only zip input, so it goes in the background
+			// Payload was only input for the zip, so delete it in the background
 			InstallWorkDirCleaner.remove(payloadUrl)
 			return ipaUrl
 		}.value

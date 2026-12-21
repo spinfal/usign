@@ -28,7 +28,7 @@ class OptionsManager: ObservableObject {
 	/// Saves options
 	func saveOptions() {
 		if let encoded = try? JSONEncoder().encode(options) {
-			// No objectWillChange here, the options setter already notified observers
+			// No objectWillChange here because the options setter already notified observers
 			UserDefaults.standard.set(encoded, forKey: _key)
 		}
 	}
