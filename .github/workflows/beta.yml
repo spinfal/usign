@@ -43,14 +43,14 @@ jobs:
 
       - name: Verify SDK
         run: |
-          vtool -show-build Payload/Ksign.app/Ksign | tee sdk.txt
+          vtool -show-build Payload/Vallum.app/Vallum | tee sdk.txt
           grep -E "sdk 27\.2" sdk.txt
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: ipa
-          path: packages/Ksign.ipa
+          path: packages/Vallum.ipa
 
       - name: Update Beta Release
         if: github.ref == 'refs/heads/main'
@@ -76,7 +76,7 @@ jobs:
 
           gh release delete beta --cleanup-tag -y || true
           
-          gh release create beta "packages/Ksign.ipa" \
+          gh release create beta "packages/Vallum.ipa" \
             --title "Latest Beta Build" \
             --notes "$(cat release_notes.md)" \
             --prerelease \

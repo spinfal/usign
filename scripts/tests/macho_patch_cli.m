@@ -1,6 +1,6 @@
 //
 //  macho_patch_cli.m
-//  usign
+//  Vallum
 //
 //  Command line wrapper around LCPatchMachOSDKVersion, used by test_macho_sdk_patch.sh.
 //  Usage: patch <path> <hex sdk version>

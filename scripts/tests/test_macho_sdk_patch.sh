@@ -13,8 +13,8 @@ pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; FAILS=$((FAILS + 1)); }
 
 clang -fobjc-arc -fmodules -framework Foundation \
-	-I "$ROOT/Ksign/Utilities/MachO" \
-	"$ROOT/Ksign/Utilities/MachO/MachOUtils.m" \
+	-I "$ROOT/Vallum/Utilities/MachO" \
+	"$ROOT/Vallum/Utilities/MachO/MachOUtils.m" \
 	"$ROOT/scripts/tests/macho_patch_cli.m" \
 	-o "$T/patch"
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds usign for the simulator and saves screenshots:
+# Builds Vallum for the simulator and saves screenshots:
 #   duo-*   iPhone Duo cover display (the simulator boots folded and cannot be unfolded from the CLI)
 #   ipad-*  iPad, a regular x regular stand-in for the Duo inner display layout
 # Fails if any screenshot is blank.
@@ -71,10 +71,10 @@ shoot() {
 	fi
 }
 
-# Launches the app on a tab (debug builds read -usignInitialTab).
+# Launches the app on a tab (debug builds read -vallumInitialTab).
 launch_tab() {
 	xcrun simctl terminate "$1" "$BID" > /dev/null 2>&1 || true
-	xcrun simctl launch "$1" "$BID" -usignInitialTab "$2" > /dev/null
+	xcrun simctl launch "$1" "$BID" -vallumInitialTab "$2" > /dev/null
 	sleep 8
 }
 
@@ -90,8 +90,8 @@ boot_device() {
 xcrun simctl list devicetypes > "$OUT/devicetypes.txt"
 
 xcodebuild \
-	-project "$ROOT/Ksign.xcodeproj" \
-	-scheme Ksign \
+	-project "$ROOT/Vallum.xcodeproj" \
+	-scheme Vallum \
 	-configuration Debug \
 	-sdk iphonesimulator \
 	-destination "generic/platform=iOS Simulator" \
@@ -109,7 +109,7 @@ DUO_DT="$(device_type iphone duo)"
 if [ -z "$DUO_DT" ]; then
 	echo "NO_DUO_SIM"
 else
-	DUO="$(boot_device usign-duo "$DUO_DT" "$(runtime_for "$DUO_DT")")"
+	DUO="$(boot_device vallum-duo "$DUO_DT" "$(runtime_for "$DUO_DT")")"
 	xcrun simctl io "$DUO" enumerate > "$OUT/duo-io-enumerate.txt" 2>&1 || true
 	DISPLAYS="$(xcrun simctl io "$DUO" screenshot "$T/probe.png" 2>&1 | grep -E -- "--display=[0-9]+" || true)"
 	echo "duo displays:"
@@ -158,7 +158,7 @@ for model in Pro mini; do
 	prefix="ipad"
 	[ "$model" = "mini" ] && prefix="ipadmini"
 	echo "$prefix device type: $IPAD_DT on $IPAD_RT"
-	IPAD="$(boot_device "usign-$prefix" "$IPAD_DT" "$IPAD_RT")"
+	IPAD="$(boot_device "vallum-$prefix" "$IPAD_DT" "$IPAD_RT")"
 	for tab in files library settings; do
 		launch_tab "$IPAD" "$tab"
 		shoot "$IPAD" "$prefix-$tab"
@@ -167,9 +167,9 @@ for model in Pro mini; do
 	xcrun simctl delete "$IPAD" || true
 done
 
-# Crash reports from usign, if any
+# Crash reports from Vallum, if any
 mkdir -p "$OUT/crashes"
-find "$HOME/Library/Logs/DiagnosticReports" -name "*Ksign*" -exec cp {} "$OUT/crashes/" \; 2>/dev/null || true
+find "$HOME/Library/Logs/DiagnosticReports" -name "*Vallum*" -exec cp {} "$OUT/crashes/" \; 2>/dev/null || true
 echo "crash reports: $(ls "$OUT/crashes" | wc -l | tr -d ' ')"
 
 if [ "$BLANK" -ne 0 ]; then

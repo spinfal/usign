@@ -1,6 +1,6 @@
-NAME := Ksign
+NAME := Vallum
 PLATFORM := iphoneos
-SCHEMES := Ksign
+SCHEMES := Vallum
 TMP := $(TMPDIR)/$(NAME)
 STAGE := $(TMP)/stage
 APP := $(TMP)/Build/Products/Release-$(PLATFORM)
@@ -16,7 +16,7 @@ clean:
 
 $(SCHEMES):
 	xcodebuild \
-	    -project Ksign.xcodeproj \
+	    -project Vallum.xcodeproj \
 	    -scheme "$@" \
 	    -configuration Release \
 	    -arch arm64 \
