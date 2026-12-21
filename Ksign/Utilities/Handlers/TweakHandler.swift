@@ -71,6 +71,8 @@ class TweakHandler {
 		
 		let baseTmpDir = _fileManager.temporaryDirectory.appendingPathComponent("FeatherTweak_\(UUID().uuidString)")
 		try _fileManager.createDirectoryIfNeeded(at: baseTmpDir)
+		// everything needed from here is copied into the app before returning
+		defer { try? _fileManager.removeItem(at: baseTmpDir) }
 		
 		// check for appropriate files, if theres debs
 		// it will extract then add a url, if theres no url, i.e.
@@ -181,19 +183,18 @@ class TweakHandler {
 		// but it somehow works well enough,
 		// do note large lzma's are slow as hell
 		
-		let handler = AR(with: url)
-		let arFiles = try await handler.extract()
+		// only data.tar is used, so other members are never copied or written
+		let dataMembers: [ARFileModel]
+		do {
+			let handler = AR(with: url)
+			dataMembers = try await handler.extract(only: ["data.tar.lzma", "data.tar.gz", "data.tar.xz", "data.tar.bz2"])
+		}
 		
-		for arFile in arFiles {
-			let outputPath = uniqueSubDir.appendingPathComponent(arFile.name)
-			try arFile.content.write(to: outputPath)
-			
-			if ["data.tar.lzma", "data.tar.gz", "data.tar.xz", "data.tar.bz2"].contains(arFile.name) {
-				var fileToProcess = outputPath
-				try extractFile(at: &fileToProcess)
-				try extractFile(at: &fileToProcess)
-				_directoriesToCheck.append(fileToProcess)
-			}
+		for member in dataMembers {
+			let fileExtension = (member.name as NSString).pathExtension.lowercased()
+			let tarData = try decompressData(member.content, fileExtension: fileExtension)
+			let extractionDirectory = try extractTar(tarData, into: uniqueSubDir)
+			_directoriesToCheck.append(extractionDirectory)
 		}
 	}
 	

@@ -11,29 +11,32 @@ class AR: NSObject {
 	private var _data: Data
 	
 	init(with url: URL) {
-		self._data = try! Data(contentsOf: url)
+		// mapped so the archive is not copied into dirty memory
+		self._data = try! Data(contentsOf: url, options: .mappedIfSafe)
 		super.init()
 	}
 	
-	func extract() async throws -> [ARFileModel] {
+	/// Pass names to only copy and return those members, nil returns all of them
+	func extract(only names: Set<String>? = nil) async throws -> [ARFileModel] {
 		if [UInt8](_data.subdata(in: Range(0...7))) != [0x21, 0x3c, 0x61, 0x72, 0x63, 0x68, 0x3e, 0x0a] {
 			throw ARError.badArchive("Invalid magic")
 		}
 		
-		let data = _data.subdata(in: 8..<_data.endIndex)
-		
-		var offset = 0
+		// members start right after the 8 byte magic, which keeps the even alignment
+		var offset = 8
 		var files: [ARFileModel] = []
-		while offset < data.count {
-			let fileInfo = try _getFileInfo(data, offset)
-			files.append(fileInfo)
+		while offset < _data.count {
+			let fileInfo = try _getFileInfo(_data, offset, only: names)
+			if names?.contains(fileInfo.name) ?? true {
+				files.append(fileInfo)
+			}
 			offset += fileInfo.size + 60
 			offset += offset % 2
 		}
 		return files
 	}
 	
-	private func _getFileInfo(_ data: Data, _ offset: Int) throws -> ARFileModel {
+	private func _getFileInfo(_ data: Data, _ offset: Int, only names: Set<String>?) throws -> ARFileModel {
 		let size = Int(_removePadding(String(data: data.subdata(in: offset+48..<offset+48+10), encoding: .ascii) ?? "0"))!
 		if size < 1 {
 			throw ARError.badArchive("Invalid size")
@@ -51,7 +54,7 @@ class AR: NSObject {
 			groupId: Int(_removePadding(String(data: data.subdata(in: offset+34..<offset+34+6), encoding: .ascii) ?? "0"))!,
 			mode: Int(_removePadding(String(data: data.subdata(in: offset+40..<offset+40+8), encoding: .ascii) ?? "0"))!,
 			size: size,
-			content: data.subdata(in: offset+60..<offset+60+size)
+			content: (names?.contains(name) ?? true) ? data.subdata(in: offset+60..<offset+60+size) : Data()
 		)
 	}
 	

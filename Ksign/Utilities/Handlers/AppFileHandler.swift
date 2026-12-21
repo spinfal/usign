@@ -75,13 +75,14 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
 	}
 	
 	private func _Zip(download: Download?) throws {
+		var throttle = _ProgressThrottle()
 		try Zip.unzipFile(
 			_ipa,
 			destination: _uniqueWorkDir,
 			overwrite: true,
 			password: nil,
 			progress: { progress in
-				if let download = download {
+				if let download = download, throttle.shouldSend(progress) {
 					DispatchQueue.main.async {
 						download.unpackageProgress = progress
                         if #available(iOS 26.0, *) {
@@ -97,10 +98,11 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
 		let archive = try Archive(url: _ipa, accessMode: .read)
 		let entries = Array(archive)
 		let totalEntries = max(entries.count, 1)
+		var throttle = _ProgressThrottle()
 		
 		for (index, entry) in entries.enumerated() {
 			let progress = Double(index) / Double(totalEntries)
-			if let download = download {
+			if let download = download, throttle.shouldSend(progress) {
 				DispatchQueue.main.async {
 					download.unpackageProgress = progress
                     if #available(iOS 26.0, *) {
@@ -164,6 +166,31 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
 	
 	func clean() async throws {
 		try _fileManager.removeFileIfNeeded(at: _uniqueWorkDir)
+	}
+}
+
+// Extraction reports once per entry, so only whole percent changes reach the main thread
+private struct _ProgressThrottle {
+	private var _lastPercent = -1
+	private var _sentNonZero = false
+	
+	mutating func shouldSend(_ progress: Double) -> Bool {
+		guard progress.isFinite, abs(progress) < 1_000_000 else {
+			return true
+		}
+		
+		let percent = Int(progress * 100)
+		// the first value above zero always goes through so the UI switches state right away
+		let firstNonZero = !_sentNonZero && progress > 0
+		guard progress >= 1.0 || percent != _lastPercent || firstNonZero else {
+			return false
+		}
+		
+		_lastPercent = percent
+		if progress > 0 {
+			_sentNonZero = true
+		}
+		return true
 	}
 }
 

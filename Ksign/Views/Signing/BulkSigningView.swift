@@ -8,6 +8,7 @@
 import SwiftUI
 import NimbleViews
 import PhotosUI
+import ImageIO
 
 struct AppSignConfig: Identifiable {
     var id: String? { app.uuid }
@@ -37,7 +38,9 @@ struct BulkSigningView: View {
 	@State private var _isSigning = false
 	@State private var _selectedPhoto: PhotosPickerItem? = nil
 	@State private var _editingConfigId: String?
-	
+	// Latest icon decode per row, so a slow earlier decode cannot overwrite a newer choice
+	@State private var _iconRequest: [String: UUID] = [:]
+
 	@Environment(\.dismiss) private var dismiss
 	var apps: [AppInfoPresentable]
 
@@ -82,6 +85,7 @@ struct BulkSigningView: View {
 						_configs[i].options = defaultOptions
 						_configs[i].icon = nil
 					}
+					_iconRequest.removeAll()
 				}
 			}
 			.sheet(isPresented: $_isAltPickerPresenting) {
@@ -89,7 +93,10 @@ struct BulkSigningView: View {
 					let appBase = _configs[index].app
 					let iconBinding = Binding<UIImage?>(
 						get: { _configs[index].icon },
-						set: { _configs[index].icon = $0 }
+						set: {
+							_configs[index].icon = $0
+							_iconRequest[id] = nil
+						}
 					)
 					SigningAlternativeIconView(app: appBase, appIcon: iconBinding, isModifing: .constant(true))
 				}
@@ -99,8 +106,15 @@ struct BulkSigningView: View {
 					allowedContentTypes:  [.image],
 					onDocumentsPicked: { urls in
 						guard let selectedFileURL = urls.first else { return }
-						guard let id = _editingConfigId, let index = _configs.firstIndex(where: { $0.id == id }) else { return }
-						_configs[index].icon = UIImage.fromFile(selectedFileURL)?.resizeToSquare()
+						guard let id = _editingConfigId, _configs.contains(where: { $0.id == id }) else { return }
+						let token = UUID()
+						_iconRequest[id] = token
+						Task { @MainActor in
+							let image = await _bulkSigningSquareIcon(fromFile: selectedFileURL)
+							guard _iconRequest[id] == token,
+								  let index = _configs.firstIndex(where: { $0.id == id }) else { return }
+							_configs[index].icon = image
+						}
 					}
 				)
 			}
@@ -108,10 +122,15 @@ struct BulkSigningView: View {
 			.onChange(of: _selectedPhoto) { newValue in
 				guard let newValue else { return }
 				
+				let id = _editingConfigId
+				let token = UUID()
+				if let id {
+					_iconRequest[id] = token
+				}
 				Task { @MainActor in
 					if let data = try? await newValue.loadTransferable(type: Data.self),
-					   let image = UIImage(data: data)?.resizeToSquare() {
-						if let id = _editingConfigId, let index = _configs.firstIndex(where: { $0.id == id }) {
+					   let image = await _bulkSigningSquareIcon(fromData: data) {
+						if let id, _iconRequest[id] == token, let index = _configs.firstIndex(where: { $0.id == id }) {
 							_configs[index].icon = image
 						}
 					}
@@ -280,4 +299,60 @@ extension BulkSigningView {
 		}
 
 	}
+}
+
+// Icons only end up as 120 and 152 px files, so decode a downsampled copy off the main thread
+private let _bulkSigningIconMaxPixelSize = 1024
+
+private func _bulkSigningSquareIcon(fromFile url: URL) async -> UIImage? {
+	await withCheckedContinuation { (continuation: CheckedContinuation<UIImage?, Never>) in
+		DispatchQueue.global(qos: .userInitiated).async {
+			let source = CGImageSourceCreateWithURL(url as CFURL, nil)
+			let image = _bulkSigningDownsampledSquare(from: source) ?? UIImage.fromFile(url)?.resizeToSquare()
+			continuation.resume(returning: image)
+		}
+	}
+}
+
+private func _bulkSigningSquareIcon(fromData data: Data) async -> UIImage? {
+	await withCheckedContinuation { (continuation: CheckedContinuation<UIImage?, Never>) in
+		DispatchQueue.global(qos: .userInitiated).async {
+			let source = CGImageSourceCreateWithData(data as CFData, nil)
+			let image = _bulkSigningDownsampledSquare(from: source) ?? UIImage(data: data)?.resizeToSquare()
+			continuation.resume(returning: image)
+		}
+	}
+}
+
+private func _bulkSigningDownsampledSquare(from source: CGImageSource?) -> UIImage? {
+	guard let source else { return nil }
+	
+	let options: [CFString: Any] = [
+		kCGImageSourceCreateThumbnailFromImageAlways: true,
+		kCGImageSourceCreateThumbnailWithTransform: true,
+		kCGImageSourceThumbnailMaxPixelSize: _bulkSigningThumbnailMaxPixelSize(for: source)
+	]
+
+	guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+		return nil
+	}
+
+	return UIImage(cgImage: thumbnail).resizeToSquare()
+}
+
+// The max size caps the long edge, so raise it for very wide or tall images to keep the square side sharp
+private func _bulkSigningThumbnailMaxPixelSize(for source: CGImageSource) -> Int {
+	guard
+		let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+		let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+		let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+		width > 0, height > 0
+	else {
+		return _bulkSigningIconMaxPixelSize
+	}
+
+	let longSide = max(width, height)
+	let shortSide = min(width, height)
+	let needed = Int((Double(_bulkSigningIconMaxPixelSize) * Double(longSide) / Double(shortSide)).rounded(.up))
+	return min(longSide, max(_bulkSigningIconMaxPixelSize, needed))
 }

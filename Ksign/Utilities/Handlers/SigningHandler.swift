@@ -96,14 +96,6 @@ final class SigningHandler: NSObject {
             try await _locateMachosAndPatchSDK(for: movedAppPath, version: UInt32(KS_SDK_VERSION_26_0))
         }
         
-        if _options.experiment_replaceSubstrateWithEllekit {
-            try await _inject(for: movedAppPath, with: _options.injectionFiles, with: _options)
-        } else {
-            if !_options.injectionFiles.isEmpty {
-                try await _inject(for: movedAppPath, with: _options.injectionFiles, with: _options)
-            }
-        }
-        
         if #available(iOS 19, *) {
             try await _locateMachosAndFixupArm64eSlice(for: movedAppPath)
         }
