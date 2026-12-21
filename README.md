@@ -8,15 +8,12 @@ Vallum is an iOS app signer with iPhone Duo support.
 
 It is a fork of [Ksign](https://github.com/nyasami/ksign) by Nyasami, which is itself based on [Feather](https://github.com/claration/Feather) by khcrysalis (samara). Almost everything Vallum can do comes from their work. Vallum adds iPhone Duo support and a few changes of its own on top.
 
-Vallum used to be called uSign. The bundle id changed with the new name, so Vallum installs as a separate app and does not pick up uSign's data. Export anything you want to keep from uSign and import it again in Vallum.
-
 ## Features
 
 ### New in Vallum
 - **iPhone Duo support.** Vallum is built with the iOS 27 SDK, so it fills the Duo's inner display instead of being letterboxed. On the inner display the tab bar becomes a sidebar, and Settings and the Library use two columns. Folding and unfolding keeps your place.
 - **Force iPhone Duo Full Screen.** A signing option that rewrites an app to say it was built for iOS 27.1, so it fills the inner display too. Apps that were not made for large screens may look stretched or break, so it is off by default.
 - **Fully Local installs.** Vallum can create its own local certificate authority. Once you install and trust that certificate, apps install from a server running on the device itself.
-- **Animated app icon**, next to the alternate icons that come from Ksign.
 
 ### From Ksign and Feather
 - Sign apps with your own `.p12` and `.mobileprovision` certificates, with a revoke check for each certificate.
