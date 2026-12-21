@@ -25,12 +25,13 @@ final class FileAccessCoordinator: ObservableObject {
 	private var _startedThisLaunch = false
 	private static var _signature: String?
 
-	/// The methods this build can use. worse_query joins once it exists.
-	let availableMethods: [AccessMethod] = [.tokens, .hotd0g]
+	/// The methods this build can use, in the order the setup page shows them
+	let availableMethods: [AccessMethod] = [.tokens, .hotd0g, .worseQuery]
 
 	init() {
 		_providers[.tokens] = TokenAccessProvider(store: tokenStore)
 		_providers[.hotd0g] = Hotd0gAccessProvider()
+		_providers[.worseQuery] = WorseQueryAccessProvider()
 		tokens = tokenStore.tokens
 		for method in AccessMethod.allCases {
 			states[method] = isEnabled(method) ? .untested : .off

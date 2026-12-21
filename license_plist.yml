@@ -23,6 +23,11 @@ manual:
     body: |-
       GPL-3.0-or-later. Includes hotd0g by lost (lostfnm), https://github.com/lostfnm/hotd0g
 
+  - source: https://github.com/forcequitOS/worse_query
+    name: worse_query
+    body: |-
+      GPL-3.0-or-later. By forcequit (Taj C).
+
   - name: "LiveContainer"
     file: "LICENSE_LC"
     

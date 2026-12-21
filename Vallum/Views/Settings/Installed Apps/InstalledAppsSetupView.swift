@@ -26,6 +26,7 @@ struct InstalledAppsSetupView: View {
 
 			_tokensSection()
 			_hotd0gSection()
+			_worseQuerySection()
 			
 			NBSection(.localized("Icons")) {
 				Toggle(.localized("Find Missing Icons on the App Store"), isOn: $_appStoreIcons)
@@ -109,6 +110,25 @@ extension InstalledAppsSetupView {
 		}
 	}
 
+	@ViewBuilder
+	private func _worseQuerySection() -> some View {
+		let reason = WorseQueryAccessProvider.unavailableReason()
+		NBSection("worse_query") {
+			if let reason {
+				VStack(alignment: .leading, spacing: 2) {
+					Text(.localized("Use worse_query"))
+					Text(reason)
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+			} else {
+				_methodToggle(.worseQuery, title: .localized("Use worse_query"))
+			}
+		} footer: {
+			Text(.localized("worse_query works on iOS 26.0 to 26.7.3 and 27.0 to 27.3 beta 1, and needs an App Group in Vallum's signature."))
+		}
+	}
+	
 	@ViewBuilder
 	private func _methodToggle(_ method: AccessMethod, title: String) -> some View {
 		Toggle(isOn: Binding(

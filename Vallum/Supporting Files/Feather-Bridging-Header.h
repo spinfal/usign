@@ -5,3 +5,4 @@
 #import "WQHotdog.h"
 #import "WQLaunchServices.h"
 #import "VLAppIcon.h"
+#import "worse_query.h"
