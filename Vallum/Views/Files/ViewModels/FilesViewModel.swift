@@ -18,7 +18,7 @@ class FilesViewModel: ObservableObject {
     @Published var showingImporter = false
     @Published var selectedItem: FileItem?
     @Published var showDirectoryPicker = false
-    /// Set when browsing another app's data, so nothing there changes without a yes
+    /// Set when browsing another app's data, so deleting, renaming or moving there asks first
     var confirmsChanges = false
     
     enum SortOption: String, CaseIterable {

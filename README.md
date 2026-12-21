@@ -14,6 +14,7 @@ It is a fork of [Ksign](https://github.com/nyasami/ksign) by Nyasami, which is i
 - **iPhone Duo support.** Vallum is built with the iOS 27 SDK, so it fills the Duo's inner display instead of being letterboxed. On the inner display the tab bar becomes a sidebar, and Settings and the Library use two columns. Folding and unfolding keeps your place.
 - **Force iPhone Duo Full Screen.** A signing option that rewrites an app to say it was built for iOS 27.1, so it fills the inner display too. Apps that were not made for large screens may look stretched or break, so it is off by default.
 - **Fully Local installs.** Vallum can create its own local certificate authority. Once you install and trust that certificate, apps install from a server running on the device itself.
+- **Installed Apps.** A Library tab that lists the apps on the device and can show, back up, restore and clear their data. It reaches that data through iOS bugs (hotd0g, worse_query, or tokens from blobswap), so it is off until you set it up in Settings > Installed Apps.
 
 ### From Ksign and Feather
 - Sign apps with your own `.p12` and `.mobileprovision` certificates, with a revoke check for each certificate.
@@ -47,6 +48,7 @@ Please do not report problems with Vallum to Ksign or Feather. Vallum is a separ
 - [hotd0g](https://github.com/lostfnm/hotd0g) by lost (lostfnm), the iOS bug the Installed Apps tab can use to reach app data.
 - [WQ Files](https://github.com/kolbicz/WQFiles) by kolbicz, whose hotd0g code Vallum uses.
 - [worse_query](https://github.com/forcequitOS/worse_query) by forcequit, for iOS 26 and early iOS 27.
+- [blobswap](https://github.com/rooootdev/blobswap) by rooootdev, which makes the tokens the Installed Apps tab can use.
 - ElleKit by Évelyne Bélanger.
 - Everyone who translated Ksign and Feather.
 

@@ -28,6 +28,11 @@ manual:
     body: |-
       GPL-3.0-or-later. By forcequit (Taj C).
 
+  - source: https://github.com/rooootdev/blobswap
+    name: blobswap
+    body: |-
+      GPL-3.0. Not bundled with Vallum, credited for the tokens it makes.
+
   - name: "LiveContainer"
     file: "LICENSE_LC"
     
