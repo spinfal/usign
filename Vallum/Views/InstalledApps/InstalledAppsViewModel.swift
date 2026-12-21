@@ -44,8 +44,12 @@ final class InstalledAppsViewModel: ObservableObject {
 		let dataRoot = Self.dataRoot
 		let groupRoot = Self.groupRoot
 		apps = await Task.detached(priority: .userInitiated) {
-			let data = Self._containers(in: dataRoot)
-			let groups = hasGroups ? Self._containers(in: groupRoot) : []
+			// Loads iOS's app database, which also identifies folders whose own metadata can't be read
+			if hasNames {
+				wq_load_display_names()
+			}
+			let data = Self._containers(in: dataRoot, label: "data", lookUp: hasNames ? { wq_bundle_id_for_container($0) } : nil)
+			let groups = hasGroups ? Self._containers(in: groupRoot, label: "group", lookUp: hasNames ? { wq_group_id_for_container($0) } : nil) : []
 			let names = hasNames ? AppNameDatabase.names(for: data.map(\.identifier)) : [:]
 			return buildInstalledApps(dataContainers: data, groupContainers: groups, names: names)
 		}.value
@@ -73,10 +77,25 @@ final class InstalledAppsViewModel: ObservableObject {
 		}
 	}
 	
-	nonisolated private static func _containers(in root: String) -> [ContainerMetadata] {
+	/// Each folder's identity from its metadata file, or else from iOS's app database
+	nonisolated private static func _containers(in root: String, label: String, lookUp: ((String) -> String?)?) -> [ContainerMetadata] {
 		let rootURL = URL(fileURLWithPath: root, isDirectory: true)
-		let names = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
-		return names.compactMap { ContainerMetadata(containerURL: rootURL.appendingPathComponent($0, isDirectory: true)) }
+		let folders = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
+		var containers: [ContainerMetadata] = []
+		var fromMetadata = 0
+		var fromDatabase = 0
+		for folder in folders {
+			let url = rootURL.appendingPathComponent(folder, isDirectory: true)
+			if let metadata = ContainerMetadata(containerURL: url) {
+				containers.append(metadata)
+				fromMetadata += 1
+			} else if let identifier = lookUp?(url.path), !identifier.isEmpty {
+				containers.append(ContainerMetadata(identifier: identifier, containerURL: url))
+				fromDatabase += 1
+			}
+		}
+		print("[Installed Apps] \(label) folders: \(folders.count), named by metadata: \(fromMetadata), by app database: \(fromDatabase), unknown: \(folders.count - fromMetadata - fromDatabase)")
+		return containers
 	}
 }
 

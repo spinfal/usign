@@ -12,6 +12,12 @@ public struct ContainerMetadata: Equatable {
 	public let identifier: String
 	public let containerURL: URL
 	
+	/// For an identity found another way, such as iOS's app database
+	public init(identifier: String, containerURL: URL) {
+		self.identifier = identifier
+		self.containerURL = containerURL
+	}
+	
 	public init?(containerURL: URL) {
 		let url = containerURL.appendingPathComponent(Self.fileName)
 		guard
