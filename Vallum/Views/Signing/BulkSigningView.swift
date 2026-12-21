@@ -286,6 +286,7 @@ extension BulkSigningView {
 				await task.value
 			}
 			let configs = _configs
+			var failures: [String] = []
 			for config in configs {
 				let error: Error? = await withCheckedContinuation { continuation in
 					FR.signPackageFile(
@@ -298,13 +299,26 @@ extension BulkSigningView {
 					}
 				}
 				if let error {
-					UIAlertController.showAlertWithOk(title: "Error", message: error.localizedDescription)
+					let name = config.app.name ?? .localized("Unknown")
+					failures.append(name + "\n" + error.localizedDescription)
 				}
 			}
-			DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-				NotificationCenter.default.post(name: NSNotification.Name("vallum.bulkSigningFinished"), object: nil)
+			let finish = {
+				DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+					NotificationCenter.default.post(name: NSNotification.Name("vallum.bulkSigningFinished"), object: nil)
+				}
+				dismiss()
 			}
-			dismiss()
+			// One alert for the whole batch, and leave only once it is closed, so it is never cut short
+			if failures.isEmpty {
+				finish()
+			} else {
+				UIAlertController.showAlertWithOk(
+					title: .localized("Signing"),
+					message: failures.joined(separator: "\n\n"),
+					action: finish
+				)
+			}
 		}
 
 	}

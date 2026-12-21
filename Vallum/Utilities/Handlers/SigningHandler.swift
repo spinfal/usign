@@ -104,8 +104,7 @@ final class SigningHandler: NSObject {
         try await handler.disinject()
 		
 		if !_options.onlyModify {
-			let handler = ZsignHandler(appUrl: movedAppPath, options: _options, cert: appCertificate)
-			
+			// Sign with the same handler, so its hadError is the one checked below
 			if _options.doAdhocSigning {
 				try await handler.adhocSign()
 			} else if (appCertificate != nil) {
@@ -113,6 +112,10 @@ final class SigningHandler: NSObject {
 			} else {
 				throw SigningFileHandlerError.missingCertifcate
 			}
+		}
+		// Nothing was signed, so do not add an unsigned copy to the Library
+		if handler.nothingSigned, let error = handler.hadError {
+			throw error
 		}
         try await self.move()
         try await self.addToDatabase()
