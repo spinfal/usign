@@ -167,9 +167,16 @@ enum ZipSafety {
 			position -= 1
 		}
 		guard eocd >= 0, eocd <= count - eocdSize else { return false }
-		// A ZIP64 locator means the two libraries may read different directories
-		if eocd >= 20, bytes[eocd - 20] == 0x50, bytes[eocd - 19] == 0x4B, bytes[eocd - 18] == 0x06, bytes[eocd - 17] == 0x07 {
-			return false
+		// The archive comment must run exactly to the end of the file
+		guard u16(eocd + 20) == count - eocd - eocdSize else { return false }
+		// A ZIP64 locator anywhere in the searched window means the two libraries may
+		// read different directories
+		var scan = lowest
+		while scan + 4 <= count {
+			if bytes[scan] == 0x50, bytes[scan + 1] == 0x4B, bytes[scan + 2] == 0x06, bytes[scan + 3] == 0x07 {
+				return false
+			}
+			scan += 1
 		}
 
 		let entriesOnDisk = u16(eocd + 8)
@@ -198,7 +205,6 @@ enum ZipSafety {
 			let nameLength = u16(offset + 28)
 			let extraLength = u16(offset + 30)
 			let commentLength = u16(offset + 32)
-			let madeBy = u16(offset + 4) >> 8
 			let flags = u16(offset + 8)
 			let externalAttributes = u32(offset + 38)
 			let nameStart = offset + headerSize
@@ -206,9 +212,10 @@ enum ZipSafety {
 			// Encrypted entries are read differently by each library
 			if flags & 0x0001 != 0 { return false }
 
-			// A Unix symlink entry is not something the Zip library should be given
-			// Unix (3) and macOS (19) entries carry the file type in the high bits
-			if madeBy == 3 || madeBy == 19, (externalAttributes >> 16) & 0o170000 == 0o120000 {
+			// Only plain files and folders go to the Zip library. Links and other special
+			// types take the contained path, whichever system made the archive.
+			let fileType = (externalAttributes >> 16) & 0o170000
+			if fileType != 0, fileType != 0o100000, fileType != 0o040000 {
 				return false
 			}
 			let name = Array(bytes[nameStart..<(nameStart + nameLength)])
