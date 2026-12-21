@@ -40,10 +40,12 @@ struct FilesView: View {
         self._viewModel = StateObject(wrappedValue: FilesViewModel())
     }
     
-    init(directoryURL: URL) {
+    init(directoryURL: URL, confirmsChanges: Bool = false) {
         self.directoryURL = directoryURL
         self.isRootView = false
-        self._viewModel = StateObject(wrappedValue: FilesViewModel(directory: directoryURL))
+        let viewModel = FilesViewModel(directory: directoryURL)
+        viewModel.confirmsChanges = confirmsChanges
+        self._viewModel = StateObject(wrappedValue: viewModel)
     }
     
     private var filteredFiles: [FileItem] {
@@ -185,7 +187,18 @@ struct FilesView: View {
                     textEditorFileURL: $textEditorFileURL,
                     quickLookFileURL: $quickLookFileURL,
                     shareItems: $shareItems,
-                    moveFileItem: $moveSingleFile,
+                    moveFileItem: Binding(
+                        get: { moveSingleFile },
+                        set: { item in
+                            guard let item else {
+                                moveSingleFile = nil
+                                return
+                            }
+                            viewModel.confirmIfNeeded(.localized("Move \(item.name) out of this app's folder?")) {
+                                moveSingleFile = item
+                            }
+                        }
+                    ),
                     onExtractArchive: extractArchive,
                     onPackageApp: packageAppAsIPA,
                     onImportIpa: importIpaToLibrary,
@@ -204,7 +217,7 @@ struct FilesView: View {
             set: { if !$0 { navigateToDirectoryURL = nil } }
         )) {
             if let url = navigateToDirectoryURL {
-                FilesView(directoryURL: url)
+                FilesView(directoryURL: url, confirmsChanges: viewModel.confirmsChanges)
             }
         }
         .overlay {
@@ -318,7 +331,9 @@ struct FilesView: View {
     
     private var moveButton: some View {
         Button {
-            viewModel.showDirectoryPicker = true
+            viewModel.confirmIfNeeded(.localized("Move \(viewModel.selectedItems.count) items out of this app's folder?")) {
+                viewModel.showDirectoryPicker = true
+            }
         } label: {
             Label(String(localized: "Move"), systemImage: "folder")
         }

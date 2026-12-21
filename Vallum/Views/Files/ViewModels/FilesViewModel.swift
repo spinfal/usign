@@ -18,6 +18,8 @@ class FilesViewModel: ObservableObject {
     @Published var showingImporter = false
     @Published var selectedItem: FileItem?
     @Published var showDirectoryPicker = false
+    /// Set when browsing another app's data, so nothing there changes without a yes
+    var confirmsChanges = false
     
     enum SortOption: String, CaseIterable {
         case name
@@ -123,14 +125,40 @@ class FilesViewModel: ObservableObject {
     
 
     
+    /// Runs action at once, or after the user agrees when this folder belongs to another app
+    func confirmIfNeeded(_ message: String, action: @escaping () -> Void) {
+        guard confirmsChanges else {
+            action()
+            return
+        }
+        UIAlertController.showAlert(
+            title: .localized("Change Another App's Data?"),
+            message: message,
+            actions: [
+                UIAlertAction(title: .localized("Cancel"), style: .cancel),
+                UIAlertAction(title: .localized("Continue"), style: .destructive) { _ in action() },
+            ]
+        )
+    }
+    
     func deleteFile(_ fileItem: FileItem) {
-        delete(items: [fileItem])
+        confirmIfNeeded(.localized("Delete \(fileItem.name)? This can't be undone.")) {
+            self.delete(items: [fileItem])
+        }
     }
     
     func deleteSelectedItems() {
         guard !selectedItems.isEmpty else { return }
         
         let itemsToDelete = Array(selectedItems)
+        guard !confirmsChanges else {
+            confirmIfNeeded(.localized("Delete \(itemsToDelete.count) items? This can't be undone.")) {
+                self.confirmsChanges = false
+                self.deleteSelectedItems()
+                self.confirmsChanges = true
+            }
+            return
+        }
         
         delete(items: itemsToDelete)
 
@@ -209,6 +237,14 @@ class FilesViewModel: ObservableObject {
     
     func renameFile(newName: String, item: FileItem) {
         guard !newName.isEmpty else { return }
+        guard !confirmsChanges else {
+            confirmIfNeeded(.localized("Rename \(item.name) to \(newName)?")) {
+                self.confirmsChanges = false
+                self.renameFile(newName: newName, item: item)
+                self.confirmsChanges = true
+            }
+            return
+        }
         
         let sanitizedName = sanitizeFileName(newName)
         let newURL = currentDirectory.appendingPathComponent(sanitizedName)
