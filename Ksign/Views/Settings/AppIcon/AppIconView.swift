@@ -36,17 +36,22 @@ struct AppIconView: View {
     
     // MARK: Body
     var body: some View {
+        let animatedIconSupported = AnimatedIconManager.isSupported
         NBList(.localized("App Icon")) {
             NBSection("uSign") {
                 ForEach(usignIcons, id: \.id) { iconOption in
                     _iconCell(for: iconOption)
                 }
-                Toggle(.localized("Animated Icon"), systemImage: "bird", isOn: $_animatedIcon)
-                    .disabled(!AnimatedIconManager.isSupported)
+                // Shown off when unsupported, since it cannot run there
+                Toggle(.localized("Animated Icon"), systemImage: "bird", isOn: Binding(
+                    get: { _animatedIcon && animatedIconSupported },
+                    set: { _animatedIcon = $0 }
+                ))
+                    .disabled(!animatedIconSupported)
             } footer: {
-                Text(AnimatedIconManager.isSupported
+                Text(animatedIconSupported
                     ? .localized("When uSign is in the background, its icon turns from a u into a bird and back. This only works with the default uSign icon. uSign plays silent audio to stay awake while it animates, and stops after 5 minutes.")
-                    : .localized("This version of iOS doesn't support animated icons."))
+                    : .localized("On this version of iOS, iOS shows a popup every time uSign changes its icon, so the animated icon is turned off."))
             }
             
             NBSection("Ksign") {
@@ -110,8 +115,10 @@ extension AppIconView {
     }
     
     private func _changeAppIcon(to iconOption: AppIconOption) {
-        guard selectedIcon != iconOption.alternateIconName else { return }
-        
+        // A leftover animation frame counts as Default, but tapping Default should still restore it
+        let isOnAnimationFrame = UIApplication.shared.alternateIconName?.hasPrefix("usign_anim_") == true
+        guard selectedIcon != iconOption.alternateIconName || isOnAnimationFrame else { return }
+
 //        guard UIApplication.shared.supportsAlternateIcons else {
 //            print("Alternate icons are not supported on this device")
 //            return

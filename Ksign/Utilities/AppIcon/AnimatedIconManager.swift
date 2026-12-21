@@ -23,14 +23,35 @@ final class AnimatedIconManager: NSObject {
 		UserDefaults.standard.bool(forKey: enabledKey)
 	}
 
+	/// OS version saved when icon changes turned out to need the user's OK
+	static let blockedOSVersionKey = "usign.animatedAppIcon.blockedOSVersion"
+	/// A frame change slower than this is waiting on the system icon alert.
+	/// Kept well above a slow write by a busy lsd but below a human tap on the alert.
+	static let frameTimeout: CFTimeInterval = 3.0
+
 	static var isSupported: Bool {
-		USAlternateIconIsSupported()
+		// From iOS 26.1 lsd shows an alert for every icon change, even through LaunchServices
+		let alertsOnEveryChange = ProcessInfo.processInfo.isOperatingSystemAtLeast(
+			OperatingSystemVersion(majorVersion: 26, minorVersion: 1, patchVersion: 0)
+		)
+		guard !alertsOnEveryChange, USAlternateIconIsSupported() else { return false }
+		return UserDefaults.standard.string(forKey: blockedOSVersionKey) != ProcessInfo.processInfo.operatingSystemVersionString
 	}
 
 	private var _timer: Timer?
 	private var _startTime: CFTimeInterval = 0
 	private var _lastFrame = -1
 	private var _isSetting = false
+	private var _requestStart: CFTimeInterval = 0
+	private var _requestID = 0
+	// Only frame changes are timed, since a slow reset is not an alert
+	private var _inFlightIsFrame = false
+	private var _overdueTicks = 0
+	// Set when the app may be suspended with a change in flight, so a late answer proves nothing
+	private var _requestOutlivedBackgroundTime = false
+	private var _lastAppliedName: String?
+	private var _resetWhenIdle = false
+	private var _didBackOff = false
 	private var _backgroundTask: UIBackgroundTaskIdentifier = .invalid
 	// Own silent audio so installs starting or stopping theirs cannot cut this off
 	private let _engine = AVAudioEngine()
@@ -43,6 +64,7 @@ final class AnimatedIconManager: NSObject {
 		let center = NotificationCenter.default
 		center.addObserver(self, selector: #selector(_didEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
 		center.addObserver(self, selector: #selector(_willEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+		_lastAppliedName = UIApplication.shared.alternateIconName
 		// A previous run may have been killed mid animation
 		_resetIfStuckOnFrame()
 	}
@@ -57,14 +79,19 @@ final class AnimatedIconManager: NSObject {
 
 	@objc private func _didEnterBackground() {
 		// Only animate the uSign icon, not a Ksign or Kana icon the user picked
-		guard Self.isEnabled, Self.isSupported, _isOnPrimaryIcon else { return }
+		guard Self.isEnabled, Self.isSupported, !_didBackOff, _isOnPrimaryIcon else { return }
 		_start()
 	}
 
 	@objc private func _willEnterForeground() {
 		guard _timer != nil else { return }
 		_stop()
-		USSetAlternateIconSilently(nil, nil)
+		// A change pending this long is waiting on the system alert
+		if _isSetting, _inFlightIsFrame, !_requestOutlivedBackgroundTime, CACurrentMediaTime() - _requestStart > Self.frameTimeout {
+			_backOff()
+			return
+		}
+		_resetToPrimary()
 	}
 
 	private var _isOnPrimaryIcon: Bool {
@@ -73,8 +100,10 @@ final class AnimatedIconManager: NSObject {
 	}
 
 	private func _resetIfStuckOnFrame() {
+		// Without silent changes this reset would show the system alert
+		guard Self.isSupported else { return }
 		if UIApplication.shared.alternateIconName?.hasPrefix("usign_anim_") == true {
-			USSetAlternateIconSilently(nil, nil)
+			_resetToPrimary()
 		}
 	}
 
@@ -82,8 +111,13 @@ final class AnimatedIconManager: NSObject {
 
 	private func _start() {
 		_stop()
+		_resetWhenIdle = false
+		// A change cut off by suspension may never be answered, so do not wait on it
+		if _isSetting, _requestOutlivedBackgroundTime {
+			_isSetting = false
+		}
 		_backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
-			self?._stop()
+			self?._backgroundTimeExpired()
 		}
 		_startSilentAudio()
 		_startTime = CACurrentMediaTime()
@@ -96,27 +130,115 @@ final class AnimatedIconManager: NSObject {
 	}
 
 	private func _tick() {
-		let elapsed = CACurrentMediaTime() - _startTime
+		guard !_didBackOff else { return }
+		let now = CACurrentMediaTime()
+		// One change at a time so LaunchServices is never flooded
+		if _isSetting {
+			// Two overdue ticks in a row, so a briefly busy main queue can deliver the answer first
+			if _inFlightIsFrame, now - _requestStart > Self.frameTimeout {
+				_overdueTicks += 1
+				if _overdueTicks >= 2 {
+					_backOff()
+				}
+			}
+			return
+		}
+		let elapsed = now - _startTime
 		if elapsed > Self.maxDuration {
 			_stop()
-			USSetAlternateIconSilently(nil, nil)
+			_resetToPrimary()
 			return
 		}
 		// Frame from elapsed time, so a late timer skips frames instead of slowing down
 		let frame = Int(elapsed * Self.framesPerSecond) % Self.frameCount
-		// One change at a time so LaunchServices is never flooded
-		guard frame != _lastFrame, !_isSetting else { return }
+		guard frame != _lastFrame else { return }
 		_lastFrame = frame
-		_isSetting = true
-		USSetAlternateIconSilently(String(format: "usign_anim_%02d", frame)) { [weak self] _, _ in
-			DispatchQueue.main.async { self?._isSetting = false }
+		let name = String(format: "usign_anim_%02d", frame)
+		guard name != _lastAppliedName else { return }
+		_apply(name)
+	}
+
+	private func _resetToPrimary() {
+		// Wait for the change in flight instead of sending a second one
+		if _isSetting {
+			// A reset already in flight needs no second one
+			if _inFlightIsFrame {
+				_resetWhenIdle = true
+			}
+			return
 		}
+		_apply(nil)
+	}
+
+	private func _apply(_ name: String?) {
+		guard !_didBackOff, !_isSetting else { return }
+		_isSetting = true
+		_requestID += 1
+		_overdueTicks = 0
+		_requestOutlivedBackgroundTime = false
+		let id = _requestID
+		let start = CACurrentMediaTime()
+		_requestStart = start
+		_inFlightIsFrame = (name != nil)
+		USSetAlternateIconSilently(name) { [weak self] success, error in
+			// Timed here because the main queue can be busy, for example at launch
+			let duration = CACurrentMediaTime() - start
+			DispatchQueue.main.async {
+				self?._didFinish(id: id, name: name, duration: duration, success: success, error: error)
+			}
+		}
+	}
+
+	private func _didFinish(id: Int, name: String?, duration: CFTimeInterval, success: Bool, error: Error?) {
+		guard !_didBackOff else { return }
+		// EAGAIN means an earlier change is still waiting on the system alert
+		if let error = error as NSError?, error.domain == NSPOSIXErrorDomain, error.code == 35 {
+			_backOff()
+			return
+		}
+		// Answer to a request given up after a suspension
+		guard id == _requestID else { return }
+		// A slow frame means iOS showed its alert and waited for the user
+		if name != nil, !_requestOutlivedBackgroundTime, duration > Self.frameTimeout {
+			_backOff()
+			return
+		}
+		_isSetting = false
+		if success {
+			_lastAppliedName = name
+		}
+		if _resetWhenIdle {
+			_resetWhenIdle = false
+			_apply(nil)
+		}
+	}
+
+	/// This iOS asks the user before each change, so stop for good on this OS version.
+	/// The icon is not reset here because that would show one more alert.
+	private func _backOff() {
+		guard !_didBackOff else { return }
+		_didBackOff = true
+		_resetWhenIdle = false
+		_stop()
+		let defaults = UserDefaults.standard
+		// Saved before the toggle flips so the settings screen already reads it as unsupported
+		defaults.set(ProcessInfo.processInfo.operatingSystemVersionString, forKey: Self.blockedOSVersionKey)
+		defaults.set(false, forKey: Self.enabledKey)
+		print("Animated icon stopped because iOS asks before every icon change")
+	}
+
+	private func _backgroundTimeExpired() {
+		// The app can be suspended now, and suspended time would make the answer look slow
+		if _isSetting {
+			_requestOutlivedBackgroundTime = true
+		}
+		_stop()
 	}
 
 	private func _stop() {
 		_timer?.invalidate()
 		_timer = nil
-		_isSetting = false
+		// _isSetting stays as is so nothing is sent while a change is still in flight
 		_stopSilentAudio()
 		if _backgroundTask != .invalid {
 			UIApplication.shared.endBackgroundTask(_backgroundTask)
