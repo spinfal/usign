@@ -40,7 +40,11 @@ class Download: Identifiable, @unchecked Sendable, ObservableObject {
 	}
     var task: URLSessionDownloadTask?
     var resumeData: Data?
-	
+
+	// Progress throttle state, only touched on the serial URLSession delegate queue
+	var lastPublishedPercent: Int = -1
+	var lastPublishTime: TimeInterval = 0
+
 	let id: String
 	let url: URL
 	let fileName: String
@@ -214,7 +218,15 @@ extension DownloadManager: URLSessionDownloadDelegate {
 	
 	func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
 		guard let download = getDownloadTask(by: downloadTask) else { return }
-		
+
+		// Flush the final byte count the didWriteData throttle may have skipped
+		let received = downloadTask.countOfBytesReceived
+		DispatchQueue.main.async {
+			if download.bytesDownloaded != received {
+				download.bytesDownloaded = received
+			}
+		}
+
 		var downloadDir: URL
 		if !OptionsManager.shared.options.saveAppStoreDownloadsToDownloadsFolder {
 			let tempDirectory = FileManager.default.temporaryDirectory
@@ -241,13 +253,34 @@ extension DownloadManager: URLSessionDownloadDelegate {
     
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard let download = getDownloadTask(by: downloadTask) else { return }
-        
-        DispatchQueue.main.async {
-            download.progress = totalBytesExpectedToWrite > 0
+
+        let progress = totalBytesExpectedToWrite > 0
 			? Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
 			: 0
-            download.bytesDownloaded = totalBytesWritten
-            download.totalBytes = totalBytesExpectedToWrite
+        let percent = Int(progress * 100)
+        let now = ProcessInfo.processInfo.systemUptime
+
+        // Publish on a whole percent change, every 100 ms, or on the final chunk
+        guard
+            percent != download.lastPublishedPercent
+            || now - download.lastPublishTime >= 0.1
+            || totalBytesWritten == totalBytesExpectedToWrite
+        else {
+            return
+        }
+        download.lastPublishedPercent = percent
+        download.lastPublishTime = now
+
+        DispatchQueue.main.async {
+            if download.progress != progress {
+                download.progress = progress
+            }
+            if download.bytesDownloaded != totalBytesWritten {
+                download.bytesDownloaded = totalBytesWritten
+            }
+            if download.totalBytes != totalBytesExpectedToWrite {
+                download.totalBytes = totalBytesExpectedToWrite
+            }
             if #available(iOS 26.0, *) {
                 BackgroundTaskManager.shared.updateProgress(for: download.id, progress: download.overallProgress)
             }

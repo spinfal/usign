@@ -20,7 +20,9 @@ class IPADownloadManager: NSObject, ObservableObject {
     }
     
     private var urlSession: URLSession!
-    private var activeDownloads: [Int: String] = [:] // taskIdentifier -> downloadItem.id
+    private var activeDownloads: [Int: UUID] = [:] // taskIdentifier -> downloadItem.id
+    // Last published progress per task, only touched on the serial URLSession delegate queue
+    private var progressThrottle: [Int: (percent: Int, time: TimeInterval)] = [:]
     
     override init() {
         super.init()
@@ -47,25 +49,33 @@ class IPADownloadManager: NSObject, ObservableObject {
         
         
         let activeDownloads = downloadItems.filter { !$0.isFinished }
-        downloadItems.removeAll()
-        
-        downloadItems.append(contentsOf: activeDownloads)
-        
+
+        // Reuse ids of files already listed so SwiftUI keeps their rows
+        var existingIds: [String: UUID] = [:]
+        for item in downloadItems where item.isFinished {
+            if existingIds[item.localPath.path] == nil {
+                existingIds[item.localPath.path] = item.id
+            }
+        }
+
+        // Build the list locally and publish it once
+        var newItems = activeDownloads
+
         do {
             try fileManager.createDirectoryIfNeeded(at: downloadDirectory)
-            
+
             let fileURLs = try fileManager.contentsOfDirectory(at: downloadDirectory, includingPropertiesForKeys: [.fileSizeKey], options: [])
-            
+
             for fileURL in fileURLs {
                 if isIPAFile(fileURL) {
                     if activeDownloads.contains(where: { $0.localPath == fileURL }) {
                         continue
                     }
-                    
-                    let attributes = try fileManager.attributesOfItem(atPath: fileURL.path)
-                    let fileSize = attributes[.size] as? Int64 ?? 0
-                    
+
+                    let fileSize = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize.map { Int64($0) } ?? 0
+
                     let item = DownloadItem(
+                        id: existingIds[fileURL.path] ?? UUID(),
                         title: fileURL.lastPathComponent,
                         url: fileURL,
                         localPath: fileURL,
@@ -74,13 +84,15 @@ class IPADownloadManager: NSObject, ObservableObject {
                         totalBytes: fileSize,
                         bytesDownloaded: fileSize
                     )
-                    downloadItems.append(item)
+                    newItems.append(item)
                 }
             }
-            
+
         } catch {
             print("Failed to load downloaded IPAs: \(error)")
         }
+
+        downloadItems = newItems
     }
     
     func startDownload(url: URL, filename: String) {
@@ -105,7 +117,7 @@ class IPADownloadManager: NSObject, ObservableObject {
         
         let task = urlSession.downloadTask(with: url)
         
-        activeDownloads[task.taskIdentifier] = item.id.uuidString
+        activeDownloads[task.taskIdentifier] = item.id
         
         task.resume()
     }
@@ -114,7 +126,7 @@ class IPADownloadManager: NSObject, ObservableObject {
     func cancelDownload(_ item: DownloadItem) {
         urlSession.getAllTasks { tasks in
             if let task = tasks.first(where: { task in
-                self.activeDownloads[task.taskIdentifier] == item.id.uuidString
+                self.activeDownloads[task.taskIdentifier] == item.id
             }) {
                 task.cancel()
             }
@@ -186,28 +198,26 @@ extension IPADownloadManager: URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         let fileManager = FileManager.default
         guard let downloadItemId = activeDownloads[downloadTask.taskIdentifier],
-              let index = downloadItems.firstIndex(where: { $0.id.uuidString == downloadItemId }) else { return }
-        
-        let item = downloadItems[index]
-        
+              let localPath = downloadItems.first(where: { $0.id == downloadItemId })?.localPath else { return }
+
         do {
-            if fileManager.fileExists(atPath: item.localPath.path) {
-                try fileManager.removeItem(at: item.localPath)
+            if fileManager.fileExists(atPath: localPath.path) {
+                try fileManager.removeItem(at: localPath)
             }
-            try fileManager.moveItem(at: location, to: item.localPath)
-            
+            try fileManager.moveItem(at: location, to: localPath)
+
+            // Resolve the row by id on main because the array may have shifted
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
-                
-                var updatedItem = item
-                updatedItem.isFinished = true
-                updatedItem.progress = 1.0
-                if let fileSize = try? FileManager.default.attributesOfItem(atPath: item.localPath.path)[.size] as? Int64 {
-                    updatedItem.totalBytes = fileSize
-                    updatedItem.bytesDownloaded = fileSize
-                }
-                
-                if index < self.downloadItems.count {
+
+                if let index = self.downloadItems.firstIndex(where: { $0.id == downloadItemId }) {
+                    var updatedItem = self.downloadItems[index]
+                    updatedItem.isFinished = true
+                    updatedItem.progress = 1.0
+                    if let fileSize = try? FileManager.default.attributesOfItem(atPath: localPath.path)[.size] as? Int64 {
+                        updatedItem.totalBytes = fileSize
+                        updatedItem.bytesDownloaded = fileSize
+                    }
                     self.downloadItems[index] = updatedItem
                 }
                 self.activeDownloads.removeValue(forKey: downloadTask.taskIdentifier)
@@ -215,36 +225,60 @@ extension IPADownloadManager: URLSessionDownloadDelegate {
         } catch {
             print("Error saving downloaded file: \(error)")
             DispatchQueue.main.async { [weak self] in
-                self?.downloadItems.remove(at: index)
-                self?.activeDownloads.removeValue(forKey: downloadTask.taskIdentifier)
+                guard let self = self else { return }
+                if let index = self.downloadItems.firstIndex(where: { $0.id == downloadItemId }) {
+                    self.downloadItems.remove(at: index)
+                }
+                self.activeDownloads.removeValue(forKey: downloadTask.taskIdentifier)
             }
         }
     }
-    
+
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard let downloadItemId = activeDownloads[downloadTask.taskIdentifier],
-              let index = downloadItems.firstIndex(where: { $0.id.uuidString == downloadItemId }) else { return }
-        
+        let taskId = downloadTask.taskIdentifier
+        guard let downloadItemId = activeDownloads[taskId] else { return }
+
         let progress = totalBytesExpectedToWrite > 0 ? Double(totalBytesWritten) / Double(totalBytesExpectedToWrite) : 0
-        
+        let percent = Int(progress * 100)
+        let now = ProcessInfo.processInfo.systemUptime
+
+        // Publish on a whole percent change, every 100 ms, or on the final chunk
+        if let last = progressThrottle[taskId],
+           last.percent == percent,
+           now - last.time < 0.1,
+           totalBytesWritten != totalBytesExpectedToWrite {
+            return
+        }
+        progressThrottle[taskId] = (percent: percent, time: now)
+
         DispatchQueue.main.async { [weak self] in
-            guard let self = self, index < self.downloadItems.count else { return }
+            guard let self = self,
+                  let index = self.downloadItems.firstIndex(where: { $0.id == downloadItemId }) else { return }
             var item = self.downloadItems[index]
+            guard item.progress != progress
+                    || item.bytesDownloaded != totalBytesWritten
+                    || item.totalBytes != totalBytesExpectedToWrite
+            else {
+                return
+            }
             item.progress = progress
             item.bytesDownloaded = totalBytesWritten
             item.totalBytes = totalBytesExpectedToWrite
             self.downloadItems[index] = item
         }
     }
-    
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error = error {
-            guard let downloadItemId = activeDownloads[task.taskIdentifier],
-                  let index = downloadItems.firstIndex(where: { $0.id.uuidString == downloadItemId }) else { return }
-            
+        progressThrottle.removeValue(forKey: task.taskIdentifier)
+        if error != nil {
+            guard let downloadItemId = activeDownloads[task.taskIdentifier] else { return }
+
             DispatchQueue.main.async { [weak self] in
-                self?.downloadItems.remove(at: index)
-                self?.activeDownloads.removeValue(forKey: task.taskIdentifier)
+                guard let self = self else { return }
+                if let index = self.downloadItems.firstIndex(where: { $0.id == downloadItemId }) {
+                    self.downloadItems.remove(at: index)
+                }
+                self.activeDownloads.removeValue(forKey: task.taskIdentifier)
             }
         }
         activeDownloads.removeValue(forKey: task.taskIdentifier)

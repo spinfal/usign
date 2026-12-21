@@ -10,6 +10,8 @@ import Combine
 
 final class ExtractItem: ObservableObject, Identifiable {
 	@Published var progress: Double = 0.0
+	// Last value sent to main, only touched on the thread that reports progress
+	var lastSent: Double = -1
 	let id: String
 	let fileName: String
 
@@ -37,6 +39,12 @@ final class ExtractManager: ObservableObject {
 
 	func updateProgress(for item: ExtractItem, progress: Double) {
 		let clamped = max(0.0, min(1.0, progress))
+		// Skip tiny steps but always let 0, 1 and any decrease through
+		let last = item.lastSent
+		guard clamped == 0 || clamped == 1 || clamped < last || abs(clamped - last) >= 0.002 else {
+			return
+		}
+		item.lastSent = clamped
 		DispatchQueue.main.async {
 			item.progress = clamped
 		}

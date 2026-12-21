@@ -8,7 +8,8 @@
 import SwiftUI
 
 struct DownloadItem: Identifiable {
-    let id = UUID()
+    // A var so the memberwise init accepts a stable id for files already on disk
+    var id = UUID()
     let title: String
     let url: URL
     let localPath: URL
