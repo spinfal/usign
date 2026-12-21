@@ -28,12 +28,14 @@ struct InstalledAppsSetupView: View {
 		}
 		.sheet(isPresented: $_isPickingCarrier) {
 			CarrierFolderPicker { url in
-				do {
-					try _coordinator.hotd0g?.setCarrierFolder(url)
-					_carrierError = nil
-					Task { await _coordinator.retry() }
-				} catch {
-					_carrierError = error.localizedDescription
+				Task {
+					do {
+						try await _coordinator.hotd0g?.setCarrierFolder(url)
+						_carrierError = nil
+						await _coordinator.retry()
+					} catch {
+						_carrierError = error.localizedDescription
+					}
 				}
 			}
 		}

@@ -26,7 +26,9 @@ final class Hotd0gAccessProvider: FileAccessProvider {
 	private let _queue = DispatchQueue(label: "rip.spin.vallum.hotd0g")
 	// Only touched on _queue
 	private var _handles: [String: Int64] = [:]
-	private var _needsCarrierFolder = false
+	// Read from the main thread, so it has its own lock and never waits for a hotd0g call
+	private let _flagLock = NSLock()
+	private var _needsCarrierFolderValue = false
 
 	init(carrierBookmarkKey: String = "Vallum.installedApps.carrierBookmark") {
 		self._carrierBookmarkKey = carrierBookmarkKey
@@ -34,7 +36,15 @@ final class Hotd0gAccessProvider: FileAccessProvider {
 
 	/// True when hotd0g needs a folder picked under On My iPhone before it can work
 	var needsCarrierFolder: Bool {
-		_queue.sync { _needsCarrierFolder }
+		_flagLock.lock()
+		defer { _flagLock.unlock() }
+		return _needsCarrierFolderValue
+	}
+	
+	private func _setNeedsCarrierFolder(_ value: Bool) {
+		_flagLock.lock()
+		_needsCarrierFolderValue = value
+		_flagLock.unlock()
 	}
 
 	func prepare() async -> AccessState {
@@ -46,24 +56,27 @@ final class Hotd0gAccessProvider: FileAccessProvider {
 	}
 
 	func shutDown() {
-		_queue.sync {
-			for handle in _handles.values {
+		// Queued behind any running hotd0g call, so the caller never waits for it
+		_queue.async {
+			for handle in self._handles.values {
 				SandboxExtension.release(handle)
 			}
-			_handles.removeAll()
+			self._handles.removeAll()
 			wq_hotdog_reset()
 		}
 	}
 
 	/// Saves a folder picked under On My iPhone as hotd0g's carrier
-	func setCarrierFolder(_ url: URL) throws {
-		guard wq_hotdog_set_carrier_url(url) else {
+	func setCarrierFolder(_ url: URL) async throws {
+		// On the queue, since WQHotdog may hold its own locks while a grant runs
+		let accepted = await _run { wq_hotdog_set_carrier_url(url) }
+		guard accepted else {
 			throw Hotd0gError.carrierRejected
 		}
 		if let bookmark = try? url.bookmarkData() {
 			UserDefaults.standard.set(bookmark, forKey: _carrierBookmarkKey)
 		}
-		_queue.sync { _needsCarrierFolder = false }
+		_setNeedsCarrierFolder(false)
 	}
 
 	// MARK: On the queue
@@ -77,7 +90,7 @@ final class Hotd0gAccessProvider: FileAccessProvider {
 		let handle = wq_hotdog_token(Self.dataRoot)
 		if handle >= 0 {
 			_handles[Self.dataRoot] = handle
-			_needsCarrierFolder = false
+			_setNeedsCarrierFolder(false)
 			return .working
 		}
 
@@ -89,7 +102,7 @@ final class Hotd0gAccessProvider: FileAccessProvider {
 			return .failed(reason: .localized("The Siri service hotd0g uses does not recognise Vallum's signature. Use tokens from blobswap instead."))
 		}
 		if !wq_hotdog_plain_bookmark_available() && !wq_hotdog_has_carrier() {
-			_needsCarrierFolder = true
+			_setNeedsCarrierFolder(true)
 			return .unavailable(reason: .localized("hotd0g needs a folder under On My iPhone. Choose one to continue."))
 		}
 		return .failed(reason: .localized("hotd0g did not get access (\(handle)): \(wq_hotdog_status())"))
