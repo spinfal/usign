@@ -122,6 +122,32 @@ final class DataActionTests: XCTestCase {
 		XCTAssertEqual(_read("target.txt", in: _outside), "outside")
 	}
 
+	// MARK: Links planted by the app
+	
+	func test_clearCachesSkipsLinkedLibrary() throws {
+		let fm = FileManager.default
+		try _writeFile("keep me", at: _outside.appendingPathComponent("Library/Caches/precious.txt"))
+		try fm.removeItem(at: _container.appendingPathComponent("Library"))
+		try fm.createSymbolicLink(at: _container.appendingPathComponent("Library"), withDestinationURL: _outside.appendingPathComponent("Library"))
+		try? AppDataActions.clearCaches(in: _container)
+		XCTAssertEqual(_read("Library/Caches/precious.txt", in: _outside), "keep me")
+	}
+	
+	func test_clearAllDataSkipsLinkedDocuments() throws {
+		let fm = FileManager.default
+		try fm.removeItem(at: _container.appendingPathComponent("Documents"))
+		try fm.createSymbolicLink(at: _container.appendingPathComponent("Documents"), withDestinationURL: _outside)
+		try? AppDataActions.clearAllData(in: _container)
+		XCTAssertEqual(_read("target.txt", in: _outside), "outside")
+	}
+	
+	func test_backupRejectsUnsafeBundleID() {
+		for bundleID in ["../escape", "a/b", "..", "", "."] {
+			XCTAssertThrowsError(try AppDataActions.backup(_sources, bundleID: bundleID, to: _backups, date: Date()), bundleID)
+		}
+		XCTAssertFalse(FileManager.default.fileExists(atPath: _root.appendingPathComponent("escape").path))
+	}
+	
 	// MARK: Backup and restore
 
 	func test_backupNameUsesBundleIDAndDate() throws {
