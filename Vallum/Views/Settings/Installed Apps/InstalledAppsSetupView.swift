@@ -8,115 +8,130 @@ import NimbleViews
 import InstalledAppsCore
 
 // MARK: - View
-/// Temporary setup page for checking token access on a device. Task 4 replaces it with the full opt-in page.
+/// Where the user opts in to the methods the Installed Apps tab uses to reach other apps' data
 struct InstalledAppsSetupView: View {
+	@ObservedObject private var _coordinator = FileAccessCoordinator.shared
 	@State private var _pasted = ""
-	@State private var _result = ""
-	@State private var _isTesting = false
-	
-	@State private var _hotd0gResult = ""
-	@State private var _needsCarrier = false
 	@State private var _isPickingCarrier = false
-	
-	private let _store = TokenStore(defaults: .standard)
-	private static let _hotd0g = Hotd0gAccessProvider()
-	
+	@State private var _carrierError: String?
+
 	var body: some View {
 		NBList(.localized("Installed Apps")) {
-			NBSection(.localized("Tokens")) {
-				TextField(.localized("Paste tokens"), text: $_pasted, axis: .vertical)
-					.lineLimit(3...8)
-					.font(.footnote.monospaced())
-				Button(.localized("Add Tokens")) {
-					_store.add(pasted: _pasted)
-					_pasted = ""
-				}
-				ForEach(_store.tokens, id: \.raw) { token in
-					Text(token.path)
-						.font(.footnote)
-				}
+			Section {
+				EmptyView()
+			} footer: {
+				Text(.localized("The Installed Apps tab in the Library can show the apps on this device and work with their data. To reach other apps' data, Vallum uses bugs in iOS that Apple has not fixed. Access stays on this device, and nothing runs until you turn a method on below."))
 			}
-			
-			NBSection("hotd0g") {
-				Button(.localized("Test hotd0g")) {
-					_testHotd0g()
-				}
-				.disabled(_isTesting)
-				if _needsCarrier {
-					Button(.localized("Choose Carrier Folder")) {
-						_isPickingCarrier = true
-					}
-				}
-				if !_hotd0gResult.isEmpty {
-					Text(_hotd0gResult)
-						.font(.footnote.monospaced())
-						.textSelection(.enabled)
-				}
-			}
-			
-			NBSection(.localized("Test")) {
-				Button(_isTesting ? String.localized("Testing...") : String.localized("Test Access")) {
-					_test()
-				}
-				.disabled(_isTesting)
-				if !_result.isEmpty {
-					Text(_result)
-						.font(.footnote.monospaced())
-						.textSelection(.enabled)
-				}
-			}
+
+			_tokensSection()
+			_hotd0gSection()
 		}
 		.sheet(isPresented: $_isPickingCarrier) {
 			CarrierFolderPicker { url in
 				do {
-					try Self._hotd0g.setCarrierFolder(url)
-					_hotd0gResult = "carrier set: \(url.lastPathComponent)"
+					try _coordinator.hotd0g?.setCarrierFolder(url)
+					_carrierError = nil
+					Task { await _coordinator.retry() }
 				} catch {
-					_hotd0gResult = error.localizedDescription
+					_carrierError = error.localizedDescription
 				}
-				_needsCarrier = Self._hotd0g.needsCarrierFolder
 			}
 		}
 	}
-	
-	private func _testHotd0g() {
-		_isTesting = true
-		Task {
-			let provider = Self._hotd0g
-			let state = await provider.prepare()
-			_needsCarrier = provider.needsCarrierFolder
-			var lines = ["state: \(state)", "status: \(wq_hotdog_status())"]
-			let identity = wq_hotdog_identity_problem()
-			if !identity.isEmpty {
-				lines.append("identity: \(identity)")
+}
+
+// MARK: - Extension: sections
+extension InstalledAppsSetupView {
+	@ViewBuilder
+	private func _tokensSection() -> some View {
+		NBSection(.localized("blobswap Tokens")) {
+			_methodToggle(.tokens, title: .localized("Use Pasted Tokens"))
+			if _coordinator.isEnabled(.tokens) {
+				TextField(.localized("Paste tokens from blobswap"), text: $_pasted, axis: .vertical)
+					.lineLimit(2...6)
+					.font(.footnote.monospaced())
+				Button(.localized("Add Tokens")) {
+					let text = _pasted
+					_pasted = ""
+					Task { await _coordinator.addTokens(text) }
+				}
+				.disabled(_pasted.isEmpty)
+				ForEach(_coordinator.tokens, id: \.raw) { token in
+					VStack(alignment: .leading, spacing: 2) {
+						Text(verbatim: token.path)
+							.font(.footnote)
+						Text(_tokenStatusText(token))
+							.font(.caption)
+							.foregroundStyle(.secondary)
+					}
+					.swipeActions {
+						Button(role: .destructive) {
+							Task { await _coordinator.removeToken(token) }
+						} label: {
+							Label(.localized("Delete"), systemImage: "trash")
+						}
+					}
+				}
 			}
-			let root = Hotd0gAccessProvider.dataRoot
-			if let folders = try? FileManager.default.contentsOfDirectory(atPath: root) {
-				lines.append("\(root): \(folders.count) folders")
-			}
-			_hotd0gResult = lines.joined(separator: "\n")
-			_isTesting = false
+		} footer: {
+			Text(.localized("blobswap is a separate app that can make access tokens when its signature matches its bundle ID. Paste them here if Vallum can't use hotd0g itself."))
 		}
 	}
-	
-	private func _test() {
-		_isTesting = true
-		Task {
-			let provider = TokenAccessProvider(store: _store)
-			let state = await provider.prepare()
-			var lines = ["state: \(state)"]
-			for token in _store.tokens {
-				lines.append("\(token.path): \(_store.status(for: token))")
+
+	@ViewBuilder
+	private func _hotd0gSection() -> some View {
+		NBSection("hotd0g") {
+			_methodToggle(.hotd0g, title: .localized("Use hotd0g"))
+			if _coordinator.isEnabled(.hotd0g), _coordinator.hotd0g?.needsCarrierFolder == true {
+				Button(.localized("Choose Carrier Folder")) {
+					_isPickingCarrier = true
+				}
 			}
-			let root = "/private/var/mobile/Containers/Data/Application"
-			do {
-				let folders = try FileManager.default.contentsOfDirectory(atPath: root)
-				lines.append("\(root): \(folders.count) folders")
-			} catch {
-				lines.append("\(root): \(error.localizedDescription)")
+			if let carrierError = _carrierError {
+				Text(carrierError)
+					.font(.footnote)
+					.foregroundStyle(.red)
 			}
-			_result = lines.joined(separator: "\n")
-			_isTesting = false
+		} footer: {
+			Text(.localized("hotd0g goes through the Siri Shortcuts service. If that service stops answering, it stays that way until you restart your device."))
+		}
+	}
+
+	@ViewBuilder
+	private func _methodToggle(_ method: AccessMethod, title: String) -> some View {
+		Toggle(isOn: Binding(
+			get: { _coordinator.isEnabled(method) },
+			set: { enabled in
+				Task { await _coordinator.setEnabled(enabled, for: method) }
+			}
+		)) {
+			VStack(alignment: .leading, spacing: 2) {
+				Text(title)
+				Text(_stateText(_coordinator.states[method] ?? .off))
+					.font(.caption)
+					.foregroundStyle(_coordinator.states[method] == .working ? Color.green : Color.secondary)
+			}
+		}
+		.disabled(_coordinator.isProbing)
+	}
+
+	private func _stateText(_ state: AccessState) -> String {
+		switch state {
+		case .off: return .localized("Off")
+		case .untested:
+			if _coordinator.isProbing { return .localized("Checking...") }
+			return _coordinator.activeMethod != nil ? .localized("Not needed, another method works") : .localized("Not tried yet")
+		case .working: return .localized("Working")
+		case .unavailable(let reason): return reason
+		case .failed(let reason): return reason
+		}
+	}
+
+	private func _tokenStatusText(_ token: SandboxToken) -> String {
+		switch _coordinator.tokenStore.status(for: token) {
+		case .untested: return .localized("Not tried yet")
+		case .working: return .localized("Working")
+		case .failed(let code): return .localized("Not working") + " (\(code))"
 		}
 	}
 }
