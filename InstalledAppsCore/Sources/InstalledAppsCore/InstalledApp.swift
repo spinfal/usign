@@ -14,7 +14,9 @@ public struct InstalledApp: Identifiable, Hashable {
 	public var dataContainer: URL?
 	/// App Group folders that look like they belong to this app. Only included in actions when the user chooses.
 	public var relatedGroups: [URL]
-	
+	/// Only the data is left: the app was offloaded or removed
+	public var isOffloaded: Bool = false
+
 	public init(bundleID: String, name: String? = nil, version: String? = nil, isSystem: Bool, dataContainer: URL? = nil, relatedGroups: [URL] = []) {
 		self.bundleID = bundleID
 		self.name = name
@@ -33,7 +35,7 @@ public func buildInstalledApps(dataContainers: [ContainerMetadata], groupContain
 		groupURLs[group.identifier] = group.containerURL
 	}
 	let groupIDs = groupContainers.map(\.identifier)
-	
+
 	var seen = Set<String>()
 	var apps: [InstalledApp] = []
 	for container in dataContainers where seen.insert(container.identifier).inserted {
@@ -46,7 +48,7 @@ public func buildInstalledApps(dataContainers: [ContainerMetadata], groupContain
 			relatedGroups: related
 		))
 	}
-	
+
 	return apps.sorted { lhs, rhs in
 		switch (lhs.name, rhs.name) {
 		case let (left?, right?):

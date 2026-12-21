@@ -21,6 +21,8 @@ public struct BackupSource: Equatable {
 public enum AppDataActionError: LocalizedError {
 	case unsafeEntry(String)
 	case unsafeName(String)
+	case groupNotIncluded(String)
+	case rollbackIncomplete(folder: String, items: [String])
 	case failed(path: String, reason: String)
 
 	public var errorDescription: String? {
@@ -29,6 +31,11 @@ public enum AppDataActionError: LocalizedError {
 			return "The backup contains a path that points outside the app's folders: \(path)"
 		case .unsafeName(let name):
 			return "\(name) can't be used as a backup folder name."
+		case .groupNotIncluded(let name):
+			let group = name.hasPrefix("Groups/") ? String(name.dropFirst("Groups/".count)) : name
+			return "This backup also has data for \(group). Turn it on under Possibly Related App Groups, then restore again."
+		case .rollbackIncomplete(let folder, let items):
+			return "The restore failed and these items could not be put back: \(items.joined(separator: ", ")). The originals are kept in \(folder)."
 		case .failed(let path, let reason):
 			return "\(path): \(reason)"
 		}
@@ -60,7 +67,7 @@ public enum AppDataActions {
 		defer { close(folder) }
 		try SafeFolder.removeContents(of: folder)
 	}
-	
+
 	// MARK: Backup
 
 	public static func backup(_ sources: [BackupSource], bundleID: String, to directory: URL, date: Date) throws -> URL {
@@ -121,12 +128,27 @@ public enum AppDataActions {
 			}
 			try archive.addEntry(with: entryPath, type: .file, uncompressedSize: size, compressionMethod: .deflate, provider: { position, chunk in
 				try file.seek(toOffset: UInt64(position))
-				return file.readData(ofLength: chunk)
+				// readData(ofLength:) raises an exception Swift can't catch when a read fails.
+				// A failed or short read ends the entry early, like a file that shrank.
+				return (try? file.read(upToCount: chunk)) ?? Data()
 			})
 		}
 	}
-	
+
 	// MARK: Restore
+
+	/// The App Groups a backup has data for, as their archive names ("Groups/<id>")
+	public static func groupNames(in backup: URL) throws -> Set<String> {
+		let archive = try Archive(url: backup, accessMode: .read)
+		var names = Set<String>()
+		for entry in archive {
+			let parts = entry.path.split(separator: "/")
+			if parts.count >= 2, parts[0] == "Groups" {
+				names.insert("Groups/" + parts[1])
+			}
+		}
+		return names
+	}
 
 	/// Replaces the backed-up items in each folder with the backup's. A safety backup of the
 	/// current data is written first and its URL returned. If any step fails, the folders are
@@ -148,6 +170,7 @@ public enum AppDataActions {
 		var staging: [URL: URL] = [:]
 		var asides: [URL: URL] = [:]
 		var swapped: [(original: URL, aside: URL?)] = []
+		var stranded: [String] = []
 
 		func cleanUp() {
 			try? fileManager.removeItem(at: work)
@@ -185,17 +208,34 @@ public enum AppDataActions {
 						try fileManager.moveItem(at: original, to: target)
 						keptAside = target
 					}
+					do {
+						try fileManager.moveItem(at: folder.appendingPathComponent(name), to: original)
+					} catch {
+						// Nothing of the backup's is at original, so only the set-aside item goes back
+						if let keptAside, (try? fileManager.moveItem(at: keptAside, to: original)) == nil {
+							stranded.append(name)
+						}
+						throw error
+					}
+					// Recorded only once the backup's item is really in place
 					swapped.append((original, keptAside))
-					try fileManager.moveItem(at: folder.appendingPathComponent(name), to: original)
 				}
 			}
 		} catch {
-			// Undo the swaps in reverse order
+			// Undo the swaps in reverse order, noting anything that could not be put back
 			for item in swapped.reversed() {
-				try? fileManager.removeItem(at: item.original)
-				if let aside = item.aside {
-					try? fileManager.moveItem(at: aside, to: item.original)
+				do {
+					try fileManager.removeItem(at: item.original)
+					if let aside = item.aside {
+						try fileManager.moveItem(at: aside, to: item.original)
+					}
+				} catch {
+					stranded.append(item.original.lastPathComponent)
 				}
+			}
+			// Keep the set-aside originals when any could not go back, so nothing is lost
+			guard stranded.isEmpty else {
+				throw AppDataActionError.rollbackIncomplete(folder: work.path, items: stranded)
 			}
 			cleanUp()
 			throw error
@@ -211,6 +251,10 @@ public enum AppDataActions {
 		for entry in archive {
 			let path = entry.path
 			guard let source = sources.first(where: { path.hasPrefix($0.archiveName + "/") }) else {
+				let parts = path.split(separator: "/")
+				if parts.count >= 2, parts[0] == "Groups", parts[1] != "..", parts[1] != "." {
+					throw AppDataActionError.groupNotIncluded("Groups/" + parts[1])
+				}
 				throw AppDataActionError.unsafeEntry(path)
 			}
 			let relative = String(path.dropFirst(source.archiveName.count + 1))
