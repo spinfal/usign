@@ -22,6 +22,8 @@ extension Storage {
 	}
 	
 	func deleteApp(for app: AppInfoPresentable) {
+		// Read the keys before the object is deleted
+		AppIconCache.remove(for: app)
 		do {
 			if let url = getUuidDirectory(for: app) {
 				try? FileManager.default.removeItem(at: url)

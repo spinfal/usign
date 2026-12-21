@@ -17,7 +17,8 @@ struct FeatherApp: App {
 	@StateObject var downloadManager = DownloadManager.shared
 	@StateObject var accentColorManager = AccentColorManager.shared
     @StateObject var extractManager = ExtractManager.shared
-	@StateObject var logsManager = LogsManager.shared
+	// Not observed here, LogsView observes it, so log lines do not re-run the whole scene
+	let logsManager = LogsManager.shared
 	let storage = Storage.shared
 
 	var body: some Scene {
@@ -32,8 +33,9 @@ struct FeatherApp: App {
 					.onOpenURL(perform: _handleURL)
 					.transition(.move(edge: .top).combined(with: .opacity))
 			}
-			.animation(.smooth, value: downloadManager.manualDownloads.description)
-            .animation(.smooth, value: extractManager.extractItems.description)
+			// Both arrays hold plain classes, so their description only changed with the count
+			.animation(.smooth, value: downloadManager.manualDownloads.count)
+            .animation(.smooth, value: extractManager.extractItems.count)
 			.onReceive(accentColorManager.objectWillChange) { _ in
 				accentColorManager.updateGlobalTintColor()
 			}
@@ -145,9 +147,35 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         let fileManager = FileManager.default
         let tmpDirectory = fileManager.temporaryDirectory
         
-        if let files = try? fileManager.contentsOfDirectory(atPath: tmpDirectory.path()) {
-            for file in files {
-                try? fileManager.removeItem(atPath: tmpDirectory.appendingPathComponent(file).path())
+        guard
+            let entries = try? fileManager.contentsOfDirectory(at: tmpDirectory, includingPropertiesForKeys: nil),
+            !entries.isEmpty
+        else {
+            return
+        }
+
+        // A killed sign or extract can leave huge folders here, so only move them aside now.
+        // Moving frees fixed names like FeatherDownloads before anything reuses them.
+        let trash = tmpDirectory.appendingPathComponent(".trash-\(UUID().uuidString)", isDirectory: true)
+        let hasTrash = (try? fileManager.createDirectory(at: trash, withIntermediateDirectories: true)) != nil
+
+        for entry in entries {
+            if hasTrash {
+                // Trash from an earlier launch has a unique name, so nothing reuses it
+                if entry.lastPathComponent.hasPrefix(".trash-") { continue }
+                let target = trash.appendingPathComponent(entry.lastPathComponent)
+                if (try? fileManager.moveItem(at: entry, to: target)) != nil { continue }
+            }
+            try? fileManager.removeItem(at: entry)
+        }
+
+        guard hasTrash else { return }
+        let leftovers = entries.filter { $0.lastPathComponent.hasPrefix(".trash-") }
+        DispatchQueue.global(qos: .utility).async {
+            let fileManager = FileManager.default
+            try? fileManager.removeItem(at: trash)
+            for url in leftovers {
+                try? fileManager.removeItem(at: url)
             }
         }
     }

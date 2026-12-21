@@ -37,12 +37,11 @@ struct LibraryView: View {
 	
 	@Namespace private var _namespace
 	
-	// horror
-	private func filteredAndSortedApps<T>(from apps: FetchedResults<T>) -> [T] where T: NSManagedObject {
-		apps.filter {
-			_searchText.isEmpty ||
-			(($0.value(forKey: "name") as? String)?.localizedCaseInsensitiveContains(_searchText) ?? false)
+	private func filteredAndSortedApps<T: NSManagedObject & AppInfoPresentable>(from apps: FetchedResults<T>) -> [T] {
+		if _searchText.isEmpty {
+			return Array(apps)
 		}
+		return apps.filter { $0.name?.localizedCaseInsensitiveContains(_searchText) ?? false }
 	}
 	
 	private var _filteredSignedApps: [Signed] {
@@ -75,6 +74,9 @@ struct LibraryView: View {
 	
 	// MARK: Body
     var body: some View {
+		// Filtered once per render instead of once per use
+		let importedApps = _filteredImportedApps
+		let signedApps = _filteredSignedApps
 		_splitView {
 			VStack(spacing: 0) {
 				Picker("", selection: $_selectedTab) {
@@ -89,9 +91,9 @@ struct LibraryView: View {
 					if _selectedTab == 0 {
 						NBSection(
 							.localized("Downloaded Apps"),
-							secondary: _filteredImportedApps.count.description
+							secondary: importedApps.count.description
 						) {
-							ForEach(_filteredImportedApps, id: \.uuid) { app in
+							ForEach(importedApps, id: \.uuid) { app in
 								LibraryCellView(
 									app: app,
 									selectedInfoAppPresenting: $_selectedInfoAppPresenting,
@@ -108,9 +110,9 @@ struct LibraryView: View {
 					} else {
 						NBSection(
 							.localized("Signed Apps"),
-							secondary: _filteredSignedApps.count.description
+							secondary: signedApps.count.description
 						) {
-							ForEach(_filteredSignedApps, id: \.uuid) { app in
+							ForEach(signedApps, id: \.uuid) { app in
 								LibraryCellView(
 									app: app,
 									selectedInfoAppPresenting: $_selectedInfoAppPresenting,
@@ -132,8 +134,8 @@ struct LibraryView: View {
 			.searchable(text: $_searchText, placement: .platform())
             .overlay {
                 if
-                    _filteredSignedApps.isEmpty,
-                    _filteredImportedApps.isEmpty
+                    signedApps.isEmpty,
+                    importedApps.isEmpty
                 {
                     if #available(iOS 17, *) {
                         ContentUnavailableView {

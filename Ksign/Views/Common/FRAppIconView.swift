@@ -17,15 +17,83 @@ struct FRAppIconView: View {
 	}
 	
 	var body: some View {
-		if
-			let iconFilePath = Storage.shared.getAppDirectory(for: _app)?.appendingPathComponent(_app.icon ?? ""),
-			let uiImage = UIImage(contentsOfFile: iconFilePath.path)
-		{
+		if let uiImage = AppIconCache.image(for: _app) {
 			Image(uiImage: uiImage)
 				.appIconStyle(size: _size)
 		} else {
 			Image("App_Unknown")
 				.appIconStyle(size: _size)
 		}
+	}
+}
+
+/// Keeps decoded app icons in memory so rows do not list folders and decode PNGs on every render.
+/// Entries are checked against the icon file's modification date, so an edited icon still shows.
+enum AppIconCache {
+	private final class _Entry {
+		let image: UIImage
+		let modified: Date
+
+		init(image: UIImage, modified: Date) {
+			self.image = image
+			self.modified = modified
+		}
+	}
+
+	private static let _images = NSCache<NSString, _Entry>()
+	private static let _appFolders = NSCache<NSString, NSURL>()
+
+	static func image(for app: AppInfoPresentable) -> UIImage? {
+		guard let uuid = app.uuid else { return nil }
+		let icon = app.icon ?? ""
+		guard let file = _iconFile(for: app, uuid: uuid, icon: icon) else { return nil }
+
+		let key = _imageKey(isSigned: app.isSigned, uuid: uuid, icon: icon)
+		if let entry = _images.object(forKey: key), entry.modified == file.modified {
+			return entry.image
+		}
+
+		// Misses are never cached, so an icon that appears later still shows
+		guard let image = UIImage(contentsOfFile: file.url.path) else { return nil }
+		// Decode once here instead of on every draw
+		let prepared = image.preparingForDisplay() ?? image
+		_images.setObject(_Entry(image: prepared, modified: file.modified), forKey: key)
+		return prepared
+	}
+
+	static func remove(for app: AppInfoPresentable) {
+		guard let uuid = app.uuid else { return }
+		_images.removeObject(forKey: _imageKey(isSigned: app.isSigned, uuid: uuid, icon: app.icon ?? ""))
+		_appFolders.removeObject(forKey: _folderKey(isSigned: app.isSigned, uuid: uuid))
+	}
+
+	private static func _iconFile(for app: AppInfoPresentable, uuid: String, icon: String) -> (url: URL, modified: Date)? {
+		let folderKey = _folderKey(isSigned: app.isSigned, uuid: uuid)
+		// A stat on the known .app folder is much cheaper than listing the uuid folder again
+		if let folder = _appFolders.object(forKey: folderKey) {
+			let url = (folder as URL).appendingPathComponent(icon)
+			if let modified = _modificationDate(of: url) {
+				return (url, modified)
+			}
+		}
+
+		// Not known yet, or the .app folder was renamed in Files
+		guard let folder = Storage.shared.getAppDirectory(for: app) else { return nil }
+		_appFolders.setObject(folder as NSURL, forKey: folderKey)
+		let url = folder.appendingPathComponent(icon)
+		guard let modified = _modificationDate(of: url) else { return nil }
+		return (url, modified)
+	}
+
+	private static func _modificationDate(of url: URL) -> Date? {
+		(try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+	}
+
+	private static func _folderKey(isSigned: Bool, uuid: String) -> NSString {
+		"\(isSigned)|\(uuid)" as NSString
+	}
+
+	private static func _imageKey(isSigned: Bool, uuid: String, icon: String) -> NSString {
+		"\(isSigned)|\(uuid)|\(icon)" as NSString
 	}
 }

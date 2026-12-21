@@ -52,15 +52,33 @@ extension Storage {
     }
     
     func getProvisionFileDecoded(for cert: CertificatePair) -> Certificate? {
+        // A stat on the known file is much cheaper than listing the folder and decoding again
+        if let uuid = cert.uuid,
+           let cached = _ProvisionCache.shared.object(forKey: uuid as NSString),
+           _ProvisionCache.modificationDate(of: cached.url) == cached.modified {
+            return cached.value
+        }
+
         guard let url = getFile(.provision, from: cert) else {
+            if let uuid = cert.uuid {
+                _ProvisionCache.shared.removeObject(forKey: uuid as NSString)
+            }
             return nil
         }
-        
+
         let read = CertificateReader(url)
-        return read.decoded
+        let decoded = read.decoded
+        // Failures are not cached so a later read can still succeed
+        if let decoded, let uuid = cert.uuid, let modified = _ProvisionCache.modificationDate(of: url) {
+            _ProvisionCache.shared.setObject(_ProvisionCache.Box(decoded, url: url, modified: modified), forKey: uuid as NSString)
+        }
+        return decoded
     }
-    
+
 	func deleteCertificate(for cert: CertificatePair) {
+		if let uuid = cert.uuid {
+			_ProvisionCache.shared.removeObject(forKey: uuid as NSString)
+		}
 		do {
 			if cert.p12Data == nil && cert.provisionData == nil {
 				if let url = getUuidDirectory(for: cert) {
@@ -93,5 +111,28 @@ extension Storage {
 		}
 		
 		return FileManager.default.certificates(uuid)
+	}
+}
+
+// MARK: - Provision cache
+/// Decoded profiles by certificate uuid, so cells do not decode the plist on every appearance.
+/// Entries are checked against the profile file's modification date, so a replaced or deleted file is read again.
+private enum _ProvisionCache {
+	final class Box {
+		let value: Certificate
+		let url: URL
+		let modified: Date
+
+		init(_ value: Certificate, url: URL, modified: Date) {
+			self.value = value
+			self.url = url
+			self.modified = modified
+		}
+	}
+
+	static let shared = NSCache<NSString, Box>()
+
+	static func modificationDate(of url: URL) -> Date? {
+		(try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
 	}
 }

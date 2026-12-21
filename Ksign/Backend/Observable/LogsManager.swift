@@ -78,7 +78,8 @@ final class LogsManager: ObservableObject {
 			guard !lines.isEmpty else { return }
             
 			DispatchQueue.main.async {
-				for line in lines { self.entries.append(LogEntry(message: line)) }
+				// One mutation per chunk, so observers update once
+				self.entries.append(contentsOf: lines.map { LogEntry(message: $0) })
 			}
 		}
 	}
