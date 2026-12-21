@@ -37,6 +37,10 @@ jobs:
         run: |
           bash scripts/tests/test_macho_sdk_patch.sh
 
+      - name: Core tests
+        run: |
+          swift test --package-path InstalledAppsCore
+
       - name: Build
         run: |
           make

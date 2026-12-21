@@ -13,6 +13,7 @@
 		330F69012DC03DF500D8C35D /* NimbleExtensions in Frameworks */ = {isa = PBXBuildFile; productRef = 330F69002DC03DF500D8C35D /* NimbleExtensions */; };
 		330F69032DC03DF500D8C35D /* NimbleViews in Frameworks */ = {isa = PBXBuildFile; productRef = 330F69022DC03DF500D8C35D /* NimbleViews */; };
 		3346F5C22DC329A200C7D508 /* Zsign in Frameworks */ = {isa = PBXBuildFile; productRef = 3346F5C12DC329A200C7D508 /* Zsign */; };
+		7A1100000000000000000003 /* InstalledAppsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1100000000000000000002 /* InstalledAppsCore */; };
 		3346F83B2DC6C6D100C7D508 /* NukeUI in Frameworks */ = {isa = PBXBuildFile; productRef = 3346F83A2DC6C6D100C7D508 /* NukeUI */; };
 		3346F8492DC6D64800C7D508 /* NimbleJSON in Frameworks */ = {isa = PBXBuildFile; productRef = 3346F8482DC6D64800C7D508 /* NimbleJSON */; };
 		33693A082DC8BF5B00730215 /* AltSourceKit in Frameworks */ = {isa = PBXBuildFile; productRef = 33693A072DC8BF5B00730215 /* AltSourceKit */; };
@@ -87,6 +88,7 @@
 				330F68FC2DBF7C8600D8C35D /* NimbleExtensions in Frameworks */,
 				C42CC1AD2F4370F20064A4A2 /* IDevice in Frameworks */,
 				3346F5C22DC329A200C7D508 /* Zsign in Frameworks */,
+				7A1100000000000000000003 /* InstalledAppsCore in Frameworks */,
 				3346F8492DC6D64800C7D508 /* NimbleJSON in Frameworks */,
 				330F69012DC03DF500D8C35D /* NimbleExtensions in Frameworks */,
 				33CF13392DB5ACFB0021D4C5 /* SWCompression in Frameworks */,
@@ -168,6 +170,7 @@
 				330F69002DC03DF500D8C35D /* NimbleExtensions */,
 				330F69022DC03DF500D8C35D /* NimbleViews */,
 				3346F5C12DC329A200C7D508 /* Zsign */,
+				7A1100000000000000000002 /* InstalledAppsCore */,
 				3346F83A2DC6C6D100C7D508 /* NukeUI */,
 				3346F8482DC6D64800C7D508 /* NimbleJSON */,
 				33693A072DC8BF5B00730215 /* AltSourceKit */,
@@ -249,6 +252,7 @@
 				C40422132E119AF900D1F324 /* XCLocalSwiftPackageReference "Zsign" */,
 				C45128062E54E8E900E94CC7 /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
 				C42CC1AB2F4370F20064A4A2 /* XCLocalSwiftPackageReference "IDeviceKit" */,
+				7A1100000000000000000001 /* XCLocalSwiftPackageReference "InstalledAppsCore" */,
 				881ECE0911D85C19C8D63348 /* XCRemoteSwiftPackageReference "swift-certificates" */,
 				5EAF1A412CC0CA73540D5EA5 /* XCRemoteSwiftPackageReference "swift-crypto" */,
 			);
@@ -676,6 +680,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = IDeviceKit;
 		};
+		7A1100000000000000000001 /* XCLocalSwiftPackageReference "InstalledAppsCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = InstalledAppsCore;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -778,6 +786,10 @@
 		3346F5C12DC329A200C7D508 /* Zsign */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Zsign;
+		};
+		7A1100000000000000000002 /* InstalledAppsCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = InstalledAppsCore;
 		};
 		3346F83A2DC6C6D100C7D508 /* NukeUI */ = {
 			isa = XCSwiftPackageProductDependency;
