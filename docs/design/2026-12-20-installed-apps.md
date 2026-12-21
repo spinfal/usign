@@ -2,7 +2,7 @@
 
 ## Why
 
-The owner wants to manage the apps on their own iPhone from inside Vallum. They want to see every installed app, check how much space each one uses, look through and clean up an app's data, back it up, and remove apps they no longer want. Each of these depends on a private iOS route that only works on some devices and iOS versions. So the tab combines several methods and uses whichever ones the current device supports, instead of depending on one.
+The owner wants to manage the apps on their own iPhone from inside Vallum. They want to see every installed app, check how much space each one uses, look through and clean up an app's data, back it up, and remove apps they no longer want. Each of these depends on a private iOS route that only works on some devices and iOS versions, so the tab combines several methods and uses whichever ones the current device supports.
 
 ## Goals
 
@@ -33,7 +33,7 @@ These would make the feature a failure even if it technically works:
 
 - Vallum is GPL-3.0. Code reused from WQFiles, hotd0g, blobswap and worse_query is GPL-3.0-or-later, so it can be vendored. Keep each file's license header and credit the authors (lost/lostfnm for hotd0g, kolbicz for WQFiles, rooootdev for blobswap, forcequitOS for worse_query) in the README and the license list. StikDebug and SideStore are AGPL-3.0 and are used as reference only, never copied.
 - No forks of submodules. IDeviceKit (khcrysalis/IDeviceKit) stays as it is. Fixes to its behaviour go in Vallum's own code, calling the IDevice C library directly, the same way the Zsign update was handled.
-- The owner signs Vallum with their own profiles. Both are for the fixed App ID `69CLAX45N2.app.kangaroo9759.sapphire5599` and carry two App Groups. Vallum is installed as `rip.spin.vallum`, so Vallum's signed application-identifier does not match its bundle ID. hotd0g reports tie that mismatch to failures, though one report worked anyway.
+- The owner signs Vallum with their own profiles. Both are for the fixed App ID `69CLAX45N2.app.kangaroo9759.sapphire5599` and carry two App Groups. Vallum is installed as `rip.spin.vallum`, so Vallum's signed application-identifier does not match its bundle ID. Reports about hotd0g tie that mismatch to failures, though in one report it worked anyway.
 - Vallum keeps the bundle ID `rip.spin.vallum`. When hotd0g refuses Vallum because of the mismatch, the answer is blobswap: the owner installs blobswap under the profile's App ID, where it can use the same bug, and pastes the tokens it makes into Vallum. Vallum never moves to another bundle ID and never needs a data migration.
 - The tab is visible in every build, including the public beta, but it is opt-in. Vallum tries no access method until the user opens the setup page, reads what each method does, and taps to turn it on.
 - The owner's phone is an iPhone Duo (iPhone19,4) on iOS 27.3 build 24C65, which is the 27.3 release candidate. Public 27.3 for this model is 24C69.
@@ -59,7 +59,7 @@ The owner chose approach 1, built in the order of approach 3: the escape side an
 | Pasted tokens | The same kind of access, for the folders each token covers | Wherever blobswap works, which is the same bug as hotd0g | blobswap installed under the signing profile's App ID, and the user pasting its tokens into Vallum |
 | Pairing connection | The full app list with names, versions and types, icons, uninstall | iOS 17.4 and later with RSD | A pairing file in the RPPairing format and a loopback VPN |
 
-The three file-access methods are interchangeable. Once the user has opted in, Vallum uses the first one that works, in this order: pasted tokens that still cover the needed folder, hotd0g in Vallum itself, worse_query. It remembers which one worked, keyed by the iOS build and Vallum's signature, and probes again when either changes. blobswap is built on the same bug as hotd0g, so it covers a signing problem, not a fix by Apple. On the owner's phone, pasted tokens are expected to be the main route.
+The three file-access methods are interchangeable. Once the user has opted in, Vallum uses the first one that works, in this order: pasted tokens that still cover the needed folder, hotd0g in Vallum itself, worse_query. It remembers which one worked, keyed by the iOS build and Vallum's signature, and probes again when either changes. blobswap uses the same bug as hotd0g, so it helps when Vallum's signature is the problem but not once Apple fixes the bug. On the owner's phone, pasted tokens are expected to be the main route.
 
 Tokens are stored in Vallum's settings and consumed once per launch. The setup page shows each token's folder and whether it still works, since nobody has confirmed whether blobswap tokens survive a reboot.
 

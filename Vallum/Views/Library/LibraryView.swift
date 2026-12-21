@@ -81,7 +81,7 @@ struct LibraryView: View {
 		_splitView {
 			VStack(spacing: 0) {
 				Picker("", selection: $_selectedTab) {
-					// Short names fit three segments on narrow screens, wide layouts have room for "Apps"
+					// Narrow screens get short names so three segments fit. Wide layouts have room for "Apps"
 					if _horizontalSizeClass == .regular {
 						Text(.localized("Downloaded Apps")).tag(0)
 						Text(.localized("Signed Apps")).tag(1)

@@ -5,8 +5,8 @@
 
 import UIKit
 
-/// Icons for the Installed Apps list: iOS's own copy first, then, only when the
-/// user turned it on, the App Store's, which sends the bundle ID to Apple
+/// Icons for the Installed Apps list. iOS's own copy comes first. The App Store's is
+/// used only when the user turned it on, because looking it up sends the bundle ID to Apple
 @MainActor
 enum AppIconProvider {
 	static let appStoreLookupKey = "Vallum.installedApps.appStoreIcons"
