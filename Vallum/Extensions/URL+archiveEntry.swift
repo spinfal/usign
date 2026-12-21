@@ -47,6 +47,18 @@ extension URL {
 		return candidate
 	}
 
+	/// Throws when a symlink entry written at destination would point outside this folder.
+	/// Signing later reads and rewrites files through such links, so they must stay inside.
+	func checkArchiveSymlink(at destination: URL, target: String) throws {
+		let base = self.standardizedFileURL.resolvingSymlinksInPath()
+		let linked = target.hasPrefix("/")
+			? URL(fileURLWithPath: target)
+			: destination.deletingLastPathComponent().appendingPathComponent(target)
+		guard Self._isPath(linked.standardizedFileURL.path, inside: base.path) else {
+			throw UnsafeArchiveEntryError(entryPath: destination.lastPathComponent)
+		}
+	}
+	
 	private static func _isPath(_ path: String, inside basePath: String) -> Bool {
 		let folder = basePath.hasSuffix("/") ? basePath : basePath + "/"
 		return path == basePath || path.hasPrefix(folder)
