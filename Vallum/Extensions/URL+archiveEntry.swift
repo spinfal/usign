@@ -49,21 +49,35 @@ extension URL {
 
 	/// Throws when a symlink entry written at destination would point outside this folder.
 	/// Signing later reads and rewrites files through such links, so they must stay inside.
-	/// The destination's parent folder must already exist, because the target is resolved
-	/// against where that folder really is on disk, not against its path text.
+	/// The destination's parent folder must already exist. The target is followed one
+	/// component at a time from where that folder really is, resolving symlinks on disk
+	/// after every step, so ".." always applies to the real location, never to path text.
 	func checkArchiveSymlink(at destination: URL, targetData: Data) throws {
 		let unsafe = UnsafeArchiveEntryError(entryPath: destination.lastPathComponent)
-		guard let target = String(data: targetData, encoding: .utf8), !target.isEmpty, !target.contains("\0") else {
+		guard
+			let target = String(data: targetData, encoding: .utf8),
+			!target.isEmpty,
+			!target.contains("\0"),
+			!target.hasPrefix("/")
+		else {
 			throw unsafe
 		}
 		
 		let base = self.standardizedFileURL.resolvingSymlinksInPath()
-		let realParent = destination.deletingLastPathComponent().resolvingSymlinksInPath()
-		let linked = target.hasPrefix("/")
-			? URL(fileURLWithPath: target)
-			: realParent.appendingPathComponent(target)
-		guard Self._isPath(linked.standardizedFileURL.path, inside: base.path) else {
-			throw unsafe
+		var current = destination.deletingLastPathComponent().resolvingSymlinksInPath()
+		guard Self._isPath(current.path, inside: base.path) else { throw unsafe }
+		
+		for component in target.split(separator: "/", omittingEmptySubsequences: true) {
+			switch component {
+			case ".":
+				continue
+			case "..":
+				current = current.deletingLastPathComponent()
+			default:
+				current = current.appendingPathComponent(String(component))
+			}
+			current = current.resolvingSymlinksInPath()
+			guard Self._isPath(current.path, inside: base.path) else { throw unsafe }
 		}
 	}
 	
