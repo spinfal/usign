@@ -35,6 +35,11 @@ class FilesViewModel: ObservableObject {
     
     @Published var sortOption: SortOption = .name
     @Published var sortAscending: Bool = true
+    @Published var hasLoaded = false
+    
+    // Serial queue for listing and deleting, keeps their results in submission order
+    private let _ioQueue = DispatchQueue(label: "ksign.files.io", qos: .userInitiated)
+    private var _loadGeneration = 0
     
     
     init(directory: URL? = nil) {
@@ -47,35 +52,71 @@ class FilesViewModel: ObservableObject {
         }
     }
     
-    func loadFiles() {
-        let fileManager = FileManager.default
+    // Must be called on the main thread. Lists and sorts in the background, then publishes on main.
+    func loadFiles(animation: Animation? = nil) {
+        _loadGeneration += 1
+        let generation = _loadGeneration
+        let directory = currentDirectory
+        let option = sortOption
+        let ascending = sortAscending
         
-        do {
-            let contents = try fileManager.contentsOfDirectory(at: currentDirectory, includingPropertiesForKeys: [.isDirectoryKey, .creationDateKey, .fileSizeKey])
+        _ioQueue.async { [weak self] in
+            let fileManager = FileManager.default
+            let result: Result<[FileItem], Error>
             
-            let mapped = contents.compactMap { url in
-                do {
-                    let resourceValues = try url.resourceValues(forKeys: [.isDirectoryKey, .creationDateKey, .fileSizeKey])
-                    let isDirectory = resourceValues.isDirectory ?? false
-                    let creationDate = resourceValues.creationDate
-                    let size = resourceValues.fileSize ?? 0
-                    
-                    return FileItem(
-                        name: url.lastPathComponent,
-                        url: url,
-                        size: Int64(size),
-                        creationDate: creationDate,
-                        isDirectory: isDirectory
-                    )
-                } catch {
-                    print("Error getting file attributes: \(error)")
-                    return nil
+            do {
+                let contents = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey, .creationDateKey, .fileSizeKey])
+                
+                let mapped = contents.compactMap { url -> FileItem? in
+                    do {
+                        let resourceValues = try url.resourceValues(forKeys: [.isDirectoryKey, .creationDateKey, .fileSizeKey])
+                        let isDirectory = resourceValues.isDirectory ?? false
+                        let creationDate = resourceValues.creationDate
+                        let size = resourceValues.fileSize ?? 0
+                        
+                        return FileItem(
+                            name: url.lastPathComponent,
+                            url: url,
+                            size: Int64(size),
+                            creationDate: creationDate,
+                            isDirectory: isDirectory
+                        )
+                    } catch {
+                        print("Error getting file attributes: \(error)")
+                        return nil
+                    }
                 }
+                result = .success(FilesViewModel._sorted(mapped, option: option, ascending: ascending))
+            } catch {
+                result = .failure(error)
             }
-            files = _applySort(to: mapped)
-        } catch {
+            
             DispatchQueue.main.async {
-                UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("Error loading files: \(error.localizedDescription)"))
+                guard let self = self else { return }
+                let isLatest = generation == self._loadGeneration
+                
+                switch result {
+                case .success(let sorted):
+                    // A newer load is in flight and will publish fresher contents
+                    guard isLatest else { return }
+                    var items = sorted
+                    if option != self.sortOption || ascending != self.sortAscending {
+                        items = self._applySort(to: items)
+                    }
+                    if let animation = animation {
+                        withAnimation(animation) {
+                            self.files = items
+                        }
+                    } else {
+                        self.files = items
+                    }
+                    self.hasLoaded = true
+                case .failure(let error):
+                    if isLatest {
+                        self.hasLoaded = true
+                    }
+                    UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("Error loading files: \(error.localizedDescription)"))
+                }
             }
         }
     }
@@ -102,7 +143,8 @@ class FilesViewModel: ObservableObject {
     private func delete(items: [FileItem]) {
         guard !items.isEmpty else { return }
         
-        DispatchQueue.global(qos: .userInitiated).async {
+        // Same serial queue as loadFiles so a pending listing cannot bring deleted rows back
+        _ioQueue.async {
             let fileManager = FileManager.default
             var errorMessages: [String] = []
             
@@ -114,7 +156,6 @@ class FilesViewModel: ObservableObject {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
                             if let index = self.files.firstIndex(where: { $0.url == item.url }) {
                                 self.files.remove(at: index)
-                                self.files = self._applySort(to: self.files)
                             }
                         }
                     }
@@ -140,9 +181,7 @@ class FilesViewModel: ObservableObject {
         
         do {
             try FileManager.default.createDirectory(at: newFolderURL, withIntermediateDirectories: true, attributes: nil)
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                loadFiles()
-            }
+            loadFiles(animation: .spring(response: 0.3, dampingFraction: 0.7))
         } catch {
             DispatchQueue.main.async {
                 UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("Error creating folder: \(error.localizedDescription)"))
@@ -160,9 +199,7 @@ class FilesViewModel: ObservableObject {
         
         do {
             try Data().write(to: finalURL)
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                loadFiles()
-            }       
+            loadFiles(animation: .spring(response: 0.3, dampingFraction: 0.7))
         } catch {
             DispatchQueue.main.async {
                 UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("Error creating text file: \(error.localizedDescription)"))
@@ -178,9 +215,7 @@ class FilesViewModel: ObservableObject {
         
         do {
             try FileManager.default.moveItem(at: item.url, to: newURL)
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                loadFiles()
-            }
+            loadFiles(animation: .spring(response: 0.3, dampingFraction: 0.7))
         } catch {
             DispatchQueue.main.async {
                 UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("Error renaming file: \(error.localizedDescription)"))
@@ -265,9 +300,7 @@ class FilesViewModel: ObservableObject {
                 if failureCount > 0 {
                     UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("Failed to import \(failureCount) file\(failureCount == 1 ? "" : "s")"))
                 }
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                    self.loadFiles()
-                }
+                self.loadFiles(animation: .spring(response: 0.3, dampingFraction: 0.7))
             }
         }
     }
@@ -332,9 +365,7 @@ class FilesViewModel: ObservableObject {
                 case .success:
                     NotificationCenter.default.post(name: NSNotification.Name("ExtractionCompleted"), object: nil)
                     
-                    withAnimation {
-                        self?.loadFiles()
-                    }
+                    self?.loadFiles(animation: .default)
                     
                     UIAlertController.showAlertWithOk(title: .localized("Success"), message: .localized("File extracted successfully"))
                     
@@ -374,6 +405,11 @@ class FilesViewModel: ObservableObject {
     }
     
     private func _applySort(to files: [FileItem]) -> [FileItem] {
+        return FilesViewModel._sorted(files, option: sortOption, ascending: sortAscending)
+    }
+    
+    // Pure so it can run on the background listing queue
+    private static func _sorted(_ files: [FileItem], option sortOption: SortOption, ascending sortAscending: Bool) -> [FileItem] {
         return files.sorted { a, b in
             switch sortOption {
             case .name:
@@ -400,7 +436,7 @@ class FilesViewModel: ObservableObject {
         }
     }
     
-    private func _fileType(for file: FileItem) -> String {
+    private static func _fileType(for file: FileItem) -> String {
         if file.isDirectory { return .localized("Folder") }
         let ext = file.url.pathExtension
         return ext.isEmpty ? .localized("Unknown") : ext.lowercased()

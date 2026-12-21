@@ -20,11 +20,16 @@ struct FileItem: Identifiable, Hashable {
         return url.pathExtension.isEmpty ? nil : url.pathExtension
     }
     
-    var formattedSize: String {
+    // Shared so rows do not allocate a formatter on every render
+    private static let _sizeFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useAll]
         formatter.countStyle = .file
-        return formatter.string(fromByteCount: size)
+        return formatter
+    }()
+
+    var formattedSize: String {
+        return FileItem._sizeFormatter.string(fromByteCount: size)
     }
     
     var isArchive: Bool {

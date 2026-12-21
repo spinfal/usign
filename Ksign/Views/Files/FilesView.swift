@@ -20,7 +20,6 @@ struct FilesView: View {
     @Namespace private var _namespace
     
     @StateObject private var viewModel: FilesViewModel
-    @StateObject private var downloadManager = DownloadManager.shared
     @State private var searchText = ""
 
     @AppStorage("Feather.useLastExportLocation") private var _useLastExportLocation: Bool = false
@@ -174,8 +173,9 @@ struct FilesView: View {
     
     @ViewBuilder
     private var contentView: some View {
+        let files = filteredFiles
         List {
-            ForEach(filteredFiles) { file in
+            ForEach(files) { file in
                 FileRow(
                     file: file,
                     isSelected: viewModel.selectedItems.contains(file),
@@ -208,7 +208,7 @@ struct FilesView: View {
             }
         }
         .overlay {
-            if filteredFiles.isEmpty {
+            if viewModel.hasLoaded && files.isEmpty {
                 if #available(iOS 17, *) {
                     ContentUnavailableView {
                         Label(.localized("No Files"), systemImage: "folder.fill.badge.questionmark")
@@ -307,9 +307,7 @@ struct FilesView: View {
     private var selectAllButton: some View {
         Button {
             if viewModel.selectedItems.isEmpty {
-                for file in viewModel.files {
-                    viewModel.selectedItems.insert(file)
-                }
+                viewModel.selectedItems = Set(viewModel.files)
             } else {
                 viewModel.selectedItems.removeAll()
             }
@@ -377,9 +375,7 @@ struct FilesView: View {
                 
                 switch result {
                 case .success:
-                    withAnimation {
-                        self.viewModel.loadFiles()
-                    }
+                    self.viewModel.loadFiles(animation: .default)
                     
                 case .failure:
                     UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("Whoops!, something went wrong when extracting the file. \nMaybe try switching the extraction library in the settings?"))
@@ -418,8 +414,8 @@ struct FilesView: View {
     
     private func importIpaToLibrary(_ file: FileItem) {
         let id = "FeatherManualDownload_\(UUID().uuidString)"
-        let download = self.downloadManager.startArchive(from: file.url, id: id)
-        downloadManager.handlePachageFile(url: file.url, dl: download) { err in
+        let download = DownloadManager.shared.startArchive(from: file.url, id: id)
+        DownloadManager.shared.handlePachageFile(url: file.url, dl: download) { err in
             DispatchQueue.main.async {
                 if let error = err {
                     UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("Whoops!, something went wrong when extracting the file. \nMaybe try switching the extraction library in the settings?"))

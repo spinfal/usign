@@ -331,17 +331,19 @@ class HexEditorViewModel: ObservableObject {
         searchMatches.removeAll()
         currentMatchIndex = -1
         
-        let content = _generateSearchableContent()
         let searchLower = searchText.lowercased()
-        
-        var searchIndex = content.startIndex
-        while searchIndex < content.endIndex {
-            if let range = content.range(of: searchLower, options: .caseInsensitive, range: searchIndex..<content.endIndex) {
-                let lineIndex = _getLineIndex(for: range.lowerBound, in: content)
-                searchMatches.append(lineIndex)
-                searchIndex = range.upperBound
-            } else {
-                break
+
+        // Search line by line so each match knows its line without rescanning the prefix
+        for (lineIndex, line) in hexLines.enumerated() {
+            let content = "\(line.address) \(line.hexBytes) \(line.asciiText)"
+            var searchIndex = content.startIndex
+            while searchIndex < content.endIndex {
+                if let range = content.range(of: searchLower, options: .caseInsensitive, range: searchIndex..<content.endIndex) {
+                    searchMatches.append(lineIndex)
+                    searchIndex = range.upperBound
+                } else {
+                    break
+                }
             }
         }
         
@@ -368,7 +370,22 @@ class HexEditorViewModel: ObservableObject {
     }
     
     // MARK: - Private Methods
-    
+
+    // Precomputed two digit uppercase hex strings, avoids String(format:) per byte
+    private static let _hexByteTable: [String] = {
+        let digits = Array("0123456789ABCDEF")
+        return (0..<256).map { value in
+            String([digits[value >> 4], digits[value & 0x0F]])
+        }
+    }()
+
+    // Same output as String(format: "%08X") for non negative addresses below 4GB
+    private static func _formatAddress(_ address: Int) -> String {
+        let hex = String(address, radix: 16, uppercase: true)
+        if hex.count >= 8 { return hex }
+        return String(repeating: "0", count: 8 - hex.count) + hex
+    }
+
     private func _processFileData() {
         hexLines.removeAll()
         
@@ -379,17 +396,17 @@ class HexEditorViewModel: ObservableObject {
             let chunkEnd = min(chunkStart + 8, fileData.count)
             let chunk = fileData[chunkStart..<chunkEnd]
             
-            let addressString = String(format: "%08X", address)
-            
+            let addressString = HexEditorViewModel._formatAddress(address)
+
             var hexBytes = ""
             var asciiText = ""
-            
+
             for (index, byte) in chunk.enumerated() {
                 if index > 0 { hexBytes += " " }
-                hexBytes += String(format: "%02X", byte)
-                
+                hexBytes += HexEditorViewModel._hexByteTable[Int(byte)]
+
                 let asciiChar = (byte >= 32 && byte <= 126) ? Character(UnicodeScalar(byte)) : "."
-                asciiText += String(asciiChar)
+                asciiText.append(asciiChar)
             }
             
             // Pad hex bytes to consistent width
@@ -424,15 +441,6 @@ class HexEditorViewModel: ObservableObject {
         }
         
         stringRepresentation = result
-    }
-    
-    private func _generateSearchableContent() -> String {
-        return hexLines.map { "\($0.address) \($0.hexBytes) \($0.asciiText)" }.joined(separator: "\n")
-    }
-    
-    private func _getLineIndex(for position: String.Index, in content: String) -> Int {
-        let substring = content[..<position]
-        return substring.components(separatedBy: "\n").count - 1
     }
     
     private func _highlightSearchMatch() {

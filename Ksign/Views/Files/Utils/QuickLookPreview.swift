@@ -14,13 +14,13 @@ struct QuickLookPreview: UIViewControllerRepresentable {
     let fileURL: URL
 
     final class Coordinator: NSObject, QLPreviewControllerDataSource {
-        private let _fileURL: URL
+        var fileURL: URL
         init(fileURL: URL) {
-            self._fileURL = fileURL
+            self.fileURL = fileURL
         }
         func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
         func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
-            _fileURL as QLPreviewItem
+            fileURL as QLPreviewItem
         }
     }
 
@@ -35,6 +35,9 @@ struct QuickLookPreview: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {
+        // Reloading resets the preview, so only do it when the file actually changes
+        guard context.coordinator.fileURL != fileURL else { return }
+        context.coordinator.fileURL = fileURL
         if let ql = uiViewController.viewControllers.first as? QLPreviewController {
             ql.reloadData()
         }

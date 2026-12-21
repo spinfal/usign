@@ -73,7 +73,10 @@ struct PlistEditorView: View {
     
     private var contentView: some View {
         Group {
-            if viewModel.plistItems.isEmpty {
+            if viewModel.isLoading {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if viewModel.plistItems.isEmpty {
                 VStack(spacing: 16) {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 48))
@@ -275,18 +278,30 @@ class PlistEditorViewModel: ObservableObject {
         
         Task {
             do {
-                let data = try Data(contentsOf: url)
-                
-                var format = PropertyListSerialization.PropertyListFormat.xml
-                if let dict = try PropertyListSerialization.propertyList(
-                    from: data,
-                    options: .mutableContainersAndLeaves,
-                    format: &format
-                ) as? [String: Any] {
-                    
+                // Read, parse and build the item tree off the main actor
+                let loaded = try await Task.detached(priority: .userInitiated) { () async throws -> PlistLoadResult? in
+                    let data = try Data(contentsOf: url)
+
+                    var format = PropertyListSerialization.PropertyListFormat.xml
+                    guard let dict = try PropertyListSerialization.propertyList(
+                        from: data,
+                        options: .mutableContainersAndLeaves,
+                        format: &format
+                    ) as? [String: Any] else {
+                        return nil
+                    }
+
+                    let items = dict.map { key, value in
+                        self._createPlistItem(key: key, value: value, keyPath: [key], depth: 0)
+                    }.sorted { $0.key < $1.key }
+
+                    return PlistLoadResult(dict: dict, items: items)
+                }.value
+
+                if let loaded = loaded {
                     await MainActor.run {
-                        plistDict = dict
-                        _processPlistData()
+                        plistDict = loaded.dict
+                        plistItems = loaded.items
                         isLoading = false
                         print("PlistEditorViewModel: Successfully loaded \(plistItems.count) items")
                     }
@@ -341,13 +356,8 @@ class PlistEditorViewModel: ObservableObject {
         _updateItemDisplayValue(keyPath: keyPath, newValue: convertedValue)
     }
     
-    private func _processPlistData() {
-        plistItems = plistDict.map { key, value in
-            _createPlistItem(key: key, value: value, keyPath: [key], depth: 0)
-        }.sorted { $0.key < $1.key }
-    }
-    
-    private func _createPlistItem(key: String, value: Any, keyPath: [String], depth: Int) -> PlistItem {
+    // Pure helpers, nonisolated so the tree can be built off the main actor
+    nonisolated private func _createPlistItem(key: String, value: Any, keyPath: [String], depth: Int) -> PlistItem {
         let type = _getTypeString(for: value)
         let displayValue = _getDisplayValue(for: value)
         let isExpandable = type == "Array" || type == "Dictionary"
@@ -376,9 +386,10 @@ class PlistEditorViewModel: ObservableObject {
             }
         }
         
+        // Container values are never read, only leaf rows open the editor
         return PlistItem(
             key: key,
-            value: String(describing: value),
+            value: isExpandable ? "" : String(describing: value),
             type: type,
             displayValue: displayValue,
             keyPath: keyPath,
@@ -388,7 +399,7 @@ class PlistEditorViewModel: ObservableObject {
         )
     }
     
-    private func _getTypeString(for value: Any) -> String {
+    nonisolated private func _getTypeString(for value: Any) -> String {
         switch value {
         case is String:
             return "String"
@@ -411,7 +422,7 @@ class PlistEditorViewModel: ObservableObject {
         }
     }
     
-    private func _getDisplayValue(for value: Any) -> String {
+    nonisolated private func _getDisplayValue(for value: Any) -> String {
         switch value {
         case let boolValue as Bool:
             return boolValue ? "YES" : "NO"
@@ -503,6 +514,12 @@ class PlistEditorViewModel: ObservableObject {
             }
         }
     }
+}
+
+// Carries the parsed plist out of the detached load task
+private struct PlistLoadResult: @unchecked Sendable {
+    let dict: [String: Any]
+    let items: [PlistItem]
 }
 
 struct PlistItem: Identifiable {
