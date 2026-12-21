@@ -49,13 +49,21 @@ extension URL {
 
 	/// Throws when a symlink entry written at destination would point outside this folder.
 	/// Signing later reads and rewrites files through such links, so they must stay inside.
-	func checkArchiveSymlink(at destination: URL, target: String) throws {
+	/// The destination's parent folder must already exist, because the target is resolved
+	/// against where that folder really is on disk, not against its path text.
+	func checkArchiveSymlink(at destination: URL, targetData: Data) throws {
+		let unsafe = UnsafeArchiveEntryError(entryPath: destination.lastPathComponent)
+		guard let target = String(data: targetData, encoding: .utf8), !target.isEmpty, !target.contains("\0") else {
+			throw unsafe
+		}
+		
 		let base = self.standardizedFileURL.resolvingSymlinksInPath()
+		let realParent = destination.deletingLastPathComponent().resolvingSymlinksInPath()
 		let linked = target.hasPrefix("/")
 			? URL(fileURLWithPath: target)
-			: destination.deletingLastPathComponent().appendingPathComponent(target)
+			: realParent.appendingPathComponent(target)
 		guard Self._isPath(linked.standardizedFileURL.path, inside: base.path) else {
-			throw UnsafeArchiveEntryError(entryPath: destination.lastPathComponent)
+			throw unsafe
 		}
 	}
 	

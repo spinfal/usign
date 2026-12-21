@@ -164,12 +164,13 @@ class ExtractionService {
             case .directory:
                 try FileManager.default.createDirectory(at: destinationPath, withIntermediateDirectories: true)
             case .symlink:
-                // The link target is the entry's data, check it before creating the link
-                var linkTarget = Data()
-                _ = try archive.extract(entry, consumer: { linkTarget.append($0) })
-                try destinationURL.checkArchiveSymlink(at: destinationPath, target: String(decoding: linkTarget, as: UTF8.self))
+                // The link target is the entry's data. The parent is created first so the
+                // target can be checked against the real folder before the link exists
                 let parent = destinationPath.deletingLastPathComponent()
                 try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+                var linkTarget = Data()
+                _ = try archive.extract(entry, consumer: { linkTarget.append($0) })
+                try destinationURL.checkArchiveSymlink(at: destinationPath, targetData: linkTarget)
                 try archive.extract(entry, to: destinationPath)
             default:
                 let parent = destinationPath.deletingLastPathComponent()
